@@ -25,3 +25,9 @@ assets/models/manifest.json保存生成时的PyTorch与ONNX/ORT数值对比。Ed
 有两项非阻断弃用警告：setTargetResolution和Bundle.get。后续可分别迁移ResolutionSelector和类型安全字段读取。
 
 BUILD_VERIFICATION.txt中的expected test exception由异常释放许可用例故意抛出；JUnit的6项失败数和错误数均为0。Android APK签名校验已通过。
+
+## v1.0.1 核验启停（2026-11-17）
+
+离线 assembleDebug、testDebugUnitTest 通过，现有 6 项测试全部通过。Android 35 模拟器实际检查：
+首次打开未采集；拒绝相机权限后返回停止状态；点击开始可收到检测结果；点击停止关闭相机与检测，记录事件数停止增长；停止后切换页面、进入后台再返回、横竖屏重建均不自动采集；重新开始与快速反复启停成功；运行中横竖屏恢复成功；720×1280 下操作面板可滚动到达。本轮未出现应用崩溃。
+未修改检测/活体/识别算法，验证输入不含真实人脸，不作为精度实验。运行截图见 docs/figures/glass-ui-preview.png。

@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private val disk=Executors.newSingleThreadExecutor { r->Thread(r,"oslab-export") }
     private val enrollName=AtomicReference("")
     private var active=false
+    @Volatile private var recognitionRequested=false
     @Volatile private var epoch=0L
     private var lastFrame=0L
     private var lastNoFace=0L
@@ -45,7 +46,12 @@ class MainActivity : ComponentActivity() {
     private val liveHistory=ArrayDeque<Boolean>()
     private var lastLiveNs=0L
     private val permission=registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if(granted && active) startPipeline() else result.text="相机权限未授予 请点击相机权限 或在系统设置中开启"
+        if(granted) {
+            if(active && recognitionRequested) preview.post { startPipeline() }
+        } else {
+            recognitionRequested=false;updateRecognitionControls()
+            result.text="相机权限未授予 请点击开始核验 或在系统设置中开启"
+        }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState);setContentView(R.layout.activity_main)
@@ -53,14 +59,17 @@ class MainActivity : ComponentActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(root) { v,insets ->
             val sys=insets.getInsets(WindowInsetsCompat.Type.systemBars());v.setPadding(padding+sys.left,padding+sys.top,padding+sys.right,padding+sys.bottom);insets
         }
+        recognitionRequested=savedInstanceState?.getBoolean("recognition_requested") ?: false
         config=readConfig();metrics=SessionRecorder.get(config)
         result=findViewById(R.id.result);status=findViewById(R.id.status)
         preview=findViewById(R.id.preview);overlay=findViewById(R.id.overlay)
         preview.scaleType=PreviewView.ScaleType.FIT_CENTER
         preview.implementationMode=PreviewView.ImplementationMode.COMPATIBLE
-        findViewById<Button>(R.id.permission).setOnClickListener { permission.launch(Manifest.permission.CAMERA) }
+        findViewById<Button>(R.id.permission).setOnClickListener { startRecognition() }
+        findViewById<Button>(R.id.stop_recognition).setOnClickListener { stopRecognition() }
         findViewById<Button>(R.id.enroll).setOnClickListener { inputName("注册身份", "注册将保存本地人脸特征 不保存照片 请确认已征得本人同意") { name->
-            glassUi.showPage("verify");enrollName.set(name);result.text="等待下一张单人活体画面注册 $name 如失败请重新点击注册"
+            glassUi.showPage("verify");enrollName.set(name);startRecognition()
+            result.text="等待下一张单人活体画面注册 $name 如失败请重新点击注册"
         } }
         findViewById<Button>(R.id.delete).setOnClickListener { inputName("删除模板", "输入完整姓名 删除后下次识别将重新查询模板库") { client?.delete(it) } }
         findViewById<Button>(R.id.toggle).setOnClickListener { glassUi.showPage("system") }
@@ -70,24 +79,58 @@ class MainActivity : ComponentActivity() {
         glassUi=GlassUiController(this, { metrics.snapshot() }, {
             serviceStatus.substringAfter("模板=","").split("、").map { it.trim() }.filter { it.isNotBlank() }
         }, savedInstanceState?.getString("ui_page") ?: "home")
+        updateRecognitionControls()
     }
     override fun onStart() {
         super.onStart();active=true
-        if(ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED) preview.post { startPipeline() }
-        else result.text="点击相机权限开始 离线模型须先准备"
+        ensureClient()
+        if(recognitionRequested) startRecognition()
+        else result.text="已停止核验，点击开始核验继续"
         main.post(tick)
     }
     override fun onSaveInstanceState(outState: Bundle) {
         if(::glassUi.isInitialized) outState.putString("ui_page",glassUi.currentPage)
+        outState.putBoolean("recognition_requested",recognitionRequested)
         super.onSaveInstanceState(outState)
     }
     override fun onStop() { active=false;stopPipeline();main.removeCallbacks(tick);super.onStop() }
     override fun onDestroy() { disk.shutdown();super.onDestroy() }
+    private fun startRecognition() {
+        recognitionRequested=true;updateRecognitionControls()
+        if(!active) return
+        if(ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED) {
+            result.text="正在启动核验，请正对摄像头"
+            preview.post { startPipeline() }
+        } else permission.launch(Manifest.permission.CAMERA)
+    }
+    private fun stopRecognition() {
+        recognitionRequested=false;stopPipeline();ensureClient()
+        identity="";liveText="";liveHistory.clear();lastLiveNs=0
+        updateRecognitionControls()
+        result.text="已停止核验，点击开始核验继续"
+    }
+    private fun updateRecognitionControls() {
+        findViewById<Button>(R.id.permission).apply {
+            isEnabled=!recognitionRequested
+            text=if(recognitionRequested) "核验中" else "开始核验"
+        }
+        findViewById<Button>(R.id.stop_recognition).isEnabled=recognitionRequested
+        findViewById<View>(R.id.recognition_paused).visibility=if(recognitionRequested) View.GONE else View.VISIBLE
+    }
+    private fun ensureClient() {
+        if(client!=null) return
+        client=AiServiceClient(this,config) { b->
+            val event=b.getString("event")
+            // Template and system status remain available while camera capture is stopped.
+            if(event=="status" || event=="deleted" ||
+                (recognitionRequested && epoch!=0L && b.getLong("epoch")==epoch)) handleEvent(b)
+        }.also { it.bind() }
+    }
     private fun startPipeline() {
-        if(!active || frames!=null) return
+        if(!active || !recognitionRequested || frames!=null) return
         epoch=Events.now();val thisEpoch=epoch;lastFrame=0;lastDecision=0;lastNoFace=0;liveHistory.clear();identity="";liveText=""
-        client=AiServiceClient(this,config) { b->if(epoch==thisEpoch) handleEvent(b) }.also { it.bind() }
-        frames=FrameProducer(this,config,epoch,{ client?.submit(it) ?: false },{ f->
+        ensureClient()
+        frames=FrameProducer(this,config,epoch,{ if(recognitionRequested && epoch==thisEpoch) client?.submit(it) ?: false else false },{ f->
             main.post {
                 if(!active || epoch!=thisEpoch || f.seq<lastFrame) return@post
                 lastFrame=f.seq;overlay.frame=f
@@ -97,11 +140,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         },{ b->if(epoch==thisEpoch) metrics.record(b);if(b.getString("event")=="error") main.post { if(active && epoch==thisEpoch) result.text=b.getString("note") } },
-            { enrollName.getAndSet("") },{ enrollName.compareAndSet("",it) })
-        camera=CameraController(this,this,preview,frames!!) { result.text=it }.also { it.start() }
+            { if(epoch==thisEpoch) enrollName.getAndSet("") else "" },
+            { if(epoch==thisEpoch) enrollName.compareAndSet("",it) })
+        camera=CameraController(this,this,preview,frames!!) {
+            if(active && recognitionRequested && epoch==thisEpoch) result.text=it
+        }.also { it.start() }
     }
     private fun stopPipeline() {
-        epoch=0;camera?.close();camera=null;frames?.close();frames=null;client?.close();client=null
+        epoch=0;camera?.close();camera=null;frames?.close();frames=null
+        client?.close();client=null
         enrollName.set("");overlay.frame=null
     }
     private fun handleEvent(b: Bundle) {
@@ -140,7 +187,7 @@ class MainActivity : ComponentActivity() {
         if(identity.isNotBlank() && Events.now()-lastLiveNs>1500000000L) {
             identity="";liveText="";result.text="等待新的有效人脸结果"
         }
-        status.text="配置 ${config.label()}\n主进程 ${ProcInfo.summary()}\n服务 ${client?.state} 请求=${client?.requests} 连接次数=${client?.reconnects}\n${frames?.snapshot()}\n$serviceStatus\n${metrics.summary()}\n端到端=回调收到后UI赋值时间 准确呈现时间请用系统Trace\n单进程服务PID应等于主PID 双进程应不同"
+        status.text="采集 ${if(recognitionRequested) "运行中" else "已停止"}\n配置 ${config.label()}\n主进程 ${ProcInfo.summary()}\n服务 ${client?.state} 请求=${client?.requests} 连接次数=${client?.reconnects}\n${frames?.snapshot() ?: "相机与检测已停止"}\n$serviceStatus\n${metrics.summary()}\n端到端=回调收到后UI赋值时间 准确呈现时间请用系统Trace\n单进程服务PID应等于主PID 双进程应不同"
         main.postDelayed(this,700)
     } }
     private fun inputName(title: String,message: String,fn: (String)->Unit) {
@@ -177,7 +224,9 @@ class MainActivity : ComponentActivity() {
                     getPreferences(0).edit().putBoolean("dual",config.dual).putInt("det",config.detectThreads)
                         .putInt("live",config.liveThreads).putInt("cap",config.capacity).putLong("interval",config.intervalMs)
                         .putFloat("mt",config.matchThreshold).putFloat("lt",config.liveThreshold).putBoolean("opt",config.optimized).apply()
-                    metrics=SessionRecorder.reset(config);preview.postDelayed({ startPipeline() },600)
+                    metrics=SessionRecorder.reset(config)
+                    if(active) ensureClient()
+                    preview.postDelayed({ startPipeline() },600)
                 }
                 // Export previous configuration before clearing its in-memory sample ring.
                 disk.execute { val saved=runCatching { metrics.export(this) };main.post {

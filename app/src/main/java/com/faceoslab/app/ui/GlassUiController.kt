@@ -103,6 +103,7 @@ class GlassUiController(
         val done = message.contains("相似度") || message.startsWith("已注册")
         val processing = !done && message.contains("活体分数")
         view<TextView>(R.id.verify_state_title).text = when {
+            message.startsWith("已停止核验") -> "核验已停止"
             message.startsWith("已注册") -> "注册完成"
             done && message.contains("未知身份") -> "未能确认身份"
             done -> "识别完成"

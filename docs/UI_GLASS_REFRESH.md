@@ -36,3 +36,11 @@ CameraController、FrameProducer、AI 引擎、活体/识别模型、IPC/AIDL、
 预览：output/ui/glass/preview.png。原生逐页截图及层级：output/ui/glass/screenshots/。
 校验：output/ui/glass/verification.json。上一版备份：output/ui/glass/before-glass.zip、previous-white-blue-debug.apk。
 素材与图标来源见 docs/IMAGE_CREDITS.md、THIRD_PARTY_NOTICES.md。
+
+## 1.0.1：手动开始与停止核验
+
+核验页新增带方形图标的“停止核验”，原采集按钮改为实际开始采集。启动应用后不自动采集；手动停止时关闭相机与检测执行器，清空当前身份显示及待注册操作，使用会话编号过滤迟到回调，保留已有会话记录。停止状态在页面切换、Activity 旋转重建和前后台切换后保持；运行状态在回前台时继续采集。
+AI 服务保持可用，以便暂停采集时仍能查看模板、删除人员与查看系统状态。注册操作会显式开始采集，应用配置也遵循当前开始/停止状态。
+本补充修改了 MainActivity 的采集生命周期与调用边界；上文有关原界面更新时流水线方法逐段一致的记录是 1.0.0 的验证结果。1.0.1 不修改检测、活体和身份匹配算法，也不增加自动停止、记录合并或历史记录数据库。
+
+验证：assembleDebug 与现有 6 项单元测试通过；Android 35 模拟器验证首次启动不采集、权限拒绝恢复、启停、停止后等待与切页/前后台/旋转时事件数保持不变、重新开始、运行中旋转、快速反复启停及小屏操作。停止前后累计事件为 316 条，停止等待期间没有增长；测试输入为模拟器画面，未执行真人识别精度测试。
