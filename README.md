@@ -16,6 +16,9 @@
 
 ## 0 先安装现成APK
 
+[GitHub Release 下载新版 APK](https://github.com/jingshu-bot/FaceOsLab/releases/latest)。安装包包含运行所需模型，可直接安装到 Android 手机上。
+
+
 随包 `prebuilt/FaceOsLab-debug.apk` 是本次构建的调试安装包。可复制到Android手机后安装，或在连接USB调试后运行 `adb install -r prebuilt/FaceOsLab-debug.apk`。后续开发仍需按下一节打开完整工程。安装若提示同包名签名不一致，需要先导出已保存的数据，再卸载旧版后安装；不同电脑会生成不同的debug签名。
 
 ## 1 Windows 打开与运行
