@@ -1,0 +1,311 @@
+{
+  "repository": "https://github.com/microsoft/fluentui-system-icons",
+  "revision": "67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44",
+  "license": "MIT",
+  "icons": [
+    {
+      "key": "home",
+      "style": "filled",
+      "upstream_path": "assets/Home/SVG/ic_fluent_home_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Home/SVG/ic_fluent_home_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_home.svg",
+      "sha256": "1f7d28af9fee0a889982a328b3b9949ec71f08c194ca1f4bbae3fbaab25b41a1"
+    },
+    {
+      "key": "scan",
+      "style": "filled",
+      "upstream_path": "assets/Scan Person/SVG/ic_fluent_scan_person_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Scan%20Person/SVG/ic_fluent_scan_person_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_scan.svg",
+      "sha256": "eda176e284cadf9d9aed8abd5a51d09febf0fc5bb65f30784d98df8b860d4545"
+    },
+    {
+      "key": "records",
+      "style": "filled",
+      "upstream_path": "assets/Document Text/SVG/ic_fluent_document_text_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Document%20Text/SVG/ic_fluent_document_text_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_records.svg",
+      "sha256": "c46ddc77cfd2e905c37afc3bb648ff3c7744e512400d867647d6fd06b3a20fd4"
+    },
+    {
+      "key": "system",
+      "style": "filled",
+      "upstream_path": "assets/Desktop/SVG/ic_fluent_desktop_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Desktop/SVG/ic_fluent_desktop_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_system.svg",
+      "sha256": "dd6a852fc0536f66a0084d63b0fbf8e06564deeb6d86d9680fe64386ca57529d"
+    },
+    {
+      "key": "users",
+      "style": "filled",
+      "upstream_path": "assets/People Team/SVG/ic_fluent_people_team_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/People%20Team/SVG/ic_fluent_people_team_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_users.svg",
+      "sha256": "9d3cab1f1e71427c5b6f7271f4dd72d980dd3d9d9f422758c457ef2898d14965"
+    },
+    {
+      "key": "experiment",
+      "style": "filled",
+      "upstream_path": "assets/Beaker/SVG/ic_fluent_beaker_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Beaker/SVG/ic_fluent_beaker_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_experiment.svg",
+      "sha256": "3a45b793ba272b6dad0675d33a7f6a65db6263a26fbdd574b98c998da1c8f8b8"
+    },
+    {
+      "key": "profile",
+      "style": "filled",
+      "upstream_path": "assets/Person/SVG/ic_fluent_person_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Person/SVG/ic_fluent_person_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_profile.svg",
+      "sha256": "1840f06c141d14a9ce0cf5c25056037b58cef77cdb5b8ae216ae054375590380"
+    },
+    {
+      "key": "settings",
+      "style": "filled",
+      "upstream_path": "assets/Settings/SVG/ic_fluent_settings_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Settings/SVG/ic_fluent_settings_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_settings.svg",
+      "sha256": "c19ff922990add433c3d5ddc2fb9843b3e4d31c1074ef05295d46c4ec8f23c83"
+    },
+    {
+      "key": "camera",
+      "style": "filled",
+      "upstream_path": "assets/Camera/SVG/ic_fluent_camera_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Camera/SVG/ic_fluent_camera_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_camera.svg",
+      "sha256": "2e4beb58d2f071ddb1d600b1fabfb598f98b7efc9d89c419cd2453748a9c2b68"
+    },
+    {
+      "key": "shield",
+      "style": "filled",
+      "upstream_path": "assets/Shield Checkmark/SVG/ic_fluent_shield_checkmark_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Shield%20Checkmark/SVG/ic_fluent_shield_checkmark_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_shield.svg",
+      "sha256": "25b93bf248442c6f543caf795bfbc6ada9f29a52fe55cf861554eb023456e9c4"
+    },
+    {
+      "key": "chip",
+      "style": "filled",
+      "upstream_path": "assets/Developer Board/SVG/ic_fluent_developer_board_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Developer%20Board/SVG/ic_fluent_developer_board_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_chip.svg",
+      "sha256": "7340bb9f6796d03e9c241674158d3c18ed16f21cd4d9844db5b906989bec8aa6"
+    },
+    {
+      "key": "download",
+      "style": "filled",
+      "upstream_path": "assets/Arrow Download/SVG/ic_fluent_arrow_download_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Arrow%20Download/SVG/ic_fluent_arrow_download_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_download.svg",
+      "sha256": "5f6d03bf77eee0d67eccb2fb5f0cb48e4137c9c6fd27508d738cf9926e6089da"
+    },
+    {
+      "key": "delete",
+      "style": "filled",
+      "upstream_path": "assets/Delete/SVG/ic_fluent_delete_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Delete/SVG/ic_fluent_delete_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_delete.svg",
+      "sha256": "c33611159992bdae8929f02fc48ed8e50daaf9d0be04ca44da443f28bb049f13"
+    },
+    {
+      "key": "back",
+      "style": "filled",
+      "upstream_path": "assets/Arrow Left/SVG/ic_fluent_arrow_left_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Arrow%20Left/SVG/ic_fluent_arrow_left_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_back.svg",
+      "sha256": "d69a4f42ebedc2c9f6e45b575aa7fcefe025f9f796bf9de2b25ba1c0052e1caf"
+    },
+    {
+      "key": "check",
+      "style": "filled",
+      "upstream_path": "assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Checkmark%20Circle/SVG/ic_fluent_checkmark_circle_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_check.svg",
+      "sha256": "0d4604052f37bf6f6fca386f091316c5e9c3733a8b8ad77ce38e1cdc40a9f24e"
+    },
+    {
+      "key": "close",
+      "style": "filled",
+      "upstream_path": "assets/Dismiss Circle/SVG/ic_fluent_dismiss_circle_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Dismiss%20Circle/SVG/ic_fluent_dismiss_circle_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_close.svg",
+      "sha256": "0e4bb752056f343e3124ebc8cc7eb89e53f16362d7a04ac2b8f3912345022c7f"
+    },
+    {
+      "key": "eye",
+      "style": "filled",
+      "upstream_path": "assets/Eye/SVG/ic_fluent_eye_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Eye/SVG/ic_fluent_eye_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_eye.svg",
+      "sha256": "1cab07ef463b2e275ce28ff0cc65d3251cd89834982605bb4770a5ba9faecb31"
+    },
+    {
+      "key": "lock",
+      "style": "filled",
+      "upstream_path": "assets/Lock Closed/SVG/ic_fluent_lock_closed_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Lock%20Closed/SVG/ic_fluent_lock_closed_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_lock.svg",
+      "sha256": "915658d4bf304763ee959f7d404c9e6c3726f0ef4789930bcdd17139754c5d0b"
+    },
+    {
+      "key": "clock",
+      "style": "filled",
+      "upstream_path": "assets/History/SVG/ic_fluent_history_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/History/SVG/ic_fluent_history_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_clock.svg",
+      "sha256": "7af652149121198726b572a51a717ab1b587526e143028940eb1222b92bc00f2"
+    },
+    {
+      "key": "warning",
+      "style": "filled",
+      "upstream_path": "assets/Warning/SVG/ic_fluent_warning_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Warning/SVG/ic_fluent_warning_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_warning.svg",
+      "sha256": "69a17bce0f11d87f281aabdb344c8f8cb9c2d8d413a185150eaa2e6ec422bcae"
+    },
+    {
+      "key": "logout",
+      "style": "filled",
+      "upstream_path": "assets/Sign Out/SVG/ic_fluent_sign_out_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Sign%20Out/SVG/ic_fluent_sign_out_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_logout.svg",
+      "sha256": "fc93f8f9fa59716f4a1bf9ea307b6332eb2ea1808f736cfc20061574ac29703c"
+    },
+    {
+      "key": "chevron_right",
+      "style": "filled",
+      "upstream_path": "assets/Chevron Right/SVG/ic_fluent_chevron_right_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Chevron%20Right/SVG/ic_fluent_chevron_right_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_chevron_right.svg",
+      "sha256": "13b0a76c111c6d736d53c6c1d7a2381f23d15f93608593e6b0a354dd8906d706"
+    },
+    {
+      "key": "search",
+      "style": "filled",
+      "upstream_path": "assets/Search/SVG/ic_fluent_search_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Search/SVG/ic_fluent_search_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_search.svg",
+      "sha256": "782aa2c35fdf8c41dd70dff553cc44c94b058874c65385bbbbb9253b0e3bf406"
+    },
+    {
+      "key": "filter",
+      "style": "filled",
+      "upstream_path": "assets/Filter/SVG/ic_fluent_filter_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Filter/SVG/ic_fluent_filter_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_filter.svg",
+      "sha256": "9b221219386475563aa1ecfefa03c6684ef86efe0962f6199dd3ddecfa78dd4e"
+    },
+    {
+      "key": "add",
+      "style": "filled",
+      "upstream_path": "assets/Add Circle/SVG/ic_fluent_add_circle_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Add%20Circle/SVG/ic_fluent_add_circle_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_add.svg",
+      "sha256": "a1618b8878831de01b22de68b331258632a4badc5f3a2f58075e27a882bcc572"
+    },
+    {
+      "key": "subtract",
+      "style": "filled",
+      "upstream_path": "assets/Subtract Circle/SVG/ic_fluent_subtract_circle_24_filled.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Subtract%20Circle/SVG/ic_fluent_subtract_circle_24_filled.svg",
+      "file": "04_icons/upstream/filled/ic_subtract.svg",
+      "sha256": "d58a399bd7fab10f691b20ad7007d72b4c98d59b178586a9e65c8845b1d72ee7"
+    },
+    {
+      "key": "home",
+      "style": "color",
+      "upstream_path": "assets/Home/SVG/ic_fluent_home_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Home/SVG/ic_fluent_home_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_home.svg",
+      "sha256": "1b6a5c06d4c44ebe0f0b675fdbde99968a96ef5c22c6d8eb303bdbe0cf40a92f"
+    },
+    {
+      "key": "scan",
+      "style": "color",
+      "upstream_path": "assets/Scan Person/SVG/ic_fluent_scan_person_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Scan%20Person/SVG/ic_fluent_scan_person_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_scan.svg",
+      "sha256": "fb06eda61a4bbbbd5f6e593fa30843634ce54740af033ba789ae08e3e672065c"
+    },
+    {
+      "key": "records",
+      "style": "color",
+      "upstream_path": "assets/Document Text/SVG/ic_fluent_document_text_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Document%20Text/SVG/ic_fluent_document_text_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_records.svg",
+      "sha256": "6c6654a8db202201af9d8709f841dacd27ab74001655601bdb8e9314feb97374"
+    },
+    {
+      "key": "users",
+      "style": "color",
+      "upstream_path": "assets/People Team/SVG/ic_fluent_people_team_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/People%20Team/SVG/ic_fluent_people_team_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_users.svg",
+      "sha256": "d95dde2a92e84873e0658f74b166522faf22fd68fb4c009a5d3ef00bc9dc4ed9"
+    },
+    {
+      "key": "profile",
+      "style": "color",
+      "upstream_path": "assets/Person/SVG/ic_fluent_person_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Person/SVG/ic_fluent_person_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_profile.svg",
+      "sha256": "e8488bba19a2aa80cb7e3fcd20d325ebb33babaf44fec62a11ca95182abb0f76"
+    },
+    {
+      "key": "settings",
+      "style": "color",
+      "upstream_path": "assets/Settings/SVG/ic_fluent_settings_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Settings/SVG/ic_fluent_settings_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_settings.svg",
+      "sha256": "5703399b75763538275f16f22b4156894b97cc8aacb0141baaeac891e46b1d1e"
+    },
+    {
+      "key": "camera",
+      "style": "color",
+      "upstream_path": "assets/Camera/SVG/ic_fluent_camera_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Camera/SVG/ic_fluent_camera_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_camera.svg",
+      "sha256": "3189229c9c923c89ab1bf394e31c25c48245619b21828b710129240061597ce6"
+    },
+    {
+      "key": "shield",
+      "style": "color",
+      "upstream_path": "assets/Shield Checkmark/SVG/ic_fluent_shield_checkmark_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Shield%20Checkmark/SVG/ic_fluent_shield_checkmark_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_shield.svg",
+      "sha256": "79974746d0aac9f6910cb86e4e673e32f3b9e36c2b02eaff9c084810c6e578dc"
+    },
+    {
+      "key": "clock",
+      "style": "color",
+      "upstream_path": "assets/History/SVG/ic_fluent_history_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/History/SVG/ic_fluent_history_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_clock.svg",
+      "sha256": "f3240058f37c5bb0a9797cc8ba3ee1685c01de8af52f488cf9d5e0f2b698a324"
+    },
+    {
+      "key": "warning",
+      "style": "color",
+      "upstream_path": "assets/Warning/SVG/ic_fluent_warning_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Warning/SVG/ic_fluent_warning_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_warning.svg",
+      "sha256": "148ebb9a2c5e9958fa74c4b11fc44da4edff63386f6b71bf5093acd8e2126b6d"
+    },
+    {
+      "key": "system",
+      "style": "color",
+      "upstream_path": "assets/Data Line/SVG/ic_fluent_data_line_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Data%20Line/SVG/ic_fluent_data_line_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_system.svg",
+      "sha256": "b322b9a8a9201f77bb0bc50915ab5654f51f644002214c679d94e87870e85670"
+    },
+    {
+      "key": "check",
+      "style": "color",
+      "upstream_path": "assets/Checkmark Circle/SVG/ic_fluent_checkmark_circle_24_color.svg",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/67e6dec1ee956af3ab4c746a2b3bb6a2e5520a44/assets/Checkmark%20Circle/SVG/ic_fluent_checkmark_circle_24_color.svg",
+      "file": "04_icons/fluent_color/svg/ic_check.svg",
+      "sha256": "bf4fc912b3c2b41a3143f631f49cb5f6deda8c70083a1909528b899afe7dbed8"
+    }
+  ]
+}

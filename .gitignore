@@ -1,0 +1,17 @@
+.gradle/
+.idea/
+local.properties
+**/build/
+.venv/
+__pycache__/
+tools/vendor/
+tools/cache/
+app/src/main/assets/models/*.onnx
+*.jks
+prebuilt/
+results/
+.kotlin/
+output/
+*.keystore
+.env
+.env.*

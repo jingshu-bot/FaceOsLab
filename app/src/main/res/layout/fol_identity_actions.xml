@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+    <Button android:id="@+id/permission" style="@style/FolActionButton" android:text="相机权限" />
+    <Space android:layout_width="8dp" android:layout_height="1dp" />
+    <Button android:id="@+id/enroll" style="@style/FolEnrollButton" android:text="注册人脸" />
+    <Space android:layout_width="8dp" android:layout_height="1dp" />
+    <Button android:id="@+id/delete" style="@style/FolActionButton" android:text="删除模板" />
+</LinearLayout>

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <FrameLayout android:id="@+id/cameraPanel" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@drawable/fol_card_camera" android:clipToOutline="true">
+        <androidx.camera.view.PreviewView android:id="@+id/preview"
+            android:layout_width="match_parent" android:layout_height="match_parent" />
+        <ImageView android:layout_width="164dp" android:layout_height="164dp"
+            android:layout_gravity="center" android:src="@drawable/fol_scan_frame" android:alpha="0.45"
+            android:importantForAccessibility="no" />
+        <com.faceoslab.app.ui.OverlayView android:id="@+id/overlay"
+            android:layout_width="match_parent" android:layout_height="match_parent" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_gravity="top|start" android:layout_margin="14dp"
+            android:background="@drawable/fol_camera_badge" android:text="前置摄像头"
+            android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="6dp" android:paddingBottom="6dp"
+            android:textColor="#FFFFFF" android:textSize="11sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="52dp"
+            android:layout_gravity="bottom" android:background="@drawable/fol_camera_scrim"
+            android:gravity="bottom|center_horizontal" android:paddingBottom="14dp"
+            android:text="保持正脸，光线均匀" android:textColor="#E8F2FF" android:textSize="12sp" />
+    </FrameLayout>
+    <ScrollView android:id="@+id/statusPanel" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:background="@drawable/fol_card_white" android:visibility="gone" android:fillViewport="true"
+        android:clipToOutline="true" android:scrollbarStyle="insideInset">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="16dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical"
+                android:background="@drawable/fol_bg_hero" android:padding="12dp">
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:text="系统运行状态" android:textSize="18sp" android:textColor="@color/fol_text"
+                        android:fontFamily="sans-serif-medium" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp" android:text="进程 · 线程 · 队列 · 性能"
+                        android:textSize="11sp" android:textColor="@color/fol_secondary" />
+                </LinearLayout>
+                <ImageView android:layout_width="60dp" android:layout_height="60dp"
+                    android:src="@drawable/fol_hero_system_processes" android:scaleType="fitCenter"
+                    android:importantForAccessibility="no" />
+            </LinearLayout>
+            <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="14dp" android:text="等待运行数据"
+                android:textSize="12sp" android:textColor="@color/fol_text" android:fontFamily="monospace"
+                android:lineSpacingExtra="5dp" android:textIsSelectable="true" android:paddingBottom="8dp" />
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

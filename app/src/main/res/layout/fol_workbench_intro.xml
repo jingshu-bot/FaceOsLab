@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="90dp"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:background="@drawable/fol_bg_hero" android:paddingStart="18dp" android:paddingEnd="6dp"
+    android:paddingTop="8dp" android:paddingBottom="8dp">
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:orientation="vertical">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="离线人脸核验" android:textColor="@color/fol_text" android:textSize="22sp"
+            android:fontFamily="sans-serif-medium" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="5dp" android:text="检测 · 活体 · 身份识别"
+            android:textColor="@color/fol_sky_text" android:textSize="12sp" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="3dp" android:text="识别在设备上完成"
+            android:textColor="@color/fol_secondary" android:textSize="11sp" />
+    </LinearLayout>
+    <ImageView android:layout_width="94dp" android:layout_height="78dp"
+        android:src="@drawable/fol_hero_face_portal" android:scaleType="fitCenter"
+        android:importantForAccessibility="no" />
+</LinearLayout>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:gravity="center"
+    android:background="@drawable/fol_glass_surface" android:elevation="3dp"
+    android:padding="4dp" android:clipToOutline="true">
+    <Button android:id="@+id/toggle" style="@style/FolToolbarButton"
+        android:text="画面 / 状态" android:drawableTop="@drawable/fol_color_system" />
+    <Space android:layout_width="4dp" android:layout_height="1dp" />
+    <Button android:id="@+id/settings" style="@style/FolToolbarButton"
+        android:text="实验配置" android:drawableTop="@drawable/fol_color_settings" />
+    <Space android:layout_width="4dp" android:layout_height="1dp" />
+    <Button android:id="@+id/export" style="@style/FolToolbarButton"
+        android:text="导出 CSV" android:drawableTop="@drawable/fol_color_records" />
+</LinearLayout>

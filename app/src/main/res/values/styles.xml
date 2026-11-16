@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/fol_primary</item>
+        <item name="android:colorControlActivated">@color/fol_primary</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@color/fol_background</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">@color/fol_background</item>
+        <item name="android:windowBackground">@color/fol_background</item>
+        <item name="android:alertDialogTheme">@style/FolDialogTheme</item>
+        <item name="android:editTextStyle">@style/FolDialogField</item>
+    </style>
+
+    <style name="FolDialogTheme" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/fol_primary</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:textColorPrimary">@color/fol_text</item>
+        <item name="android:textColorSecondary">@color/fol_secondary</item>
+        <item name="android:windowBackground">@drawable/fol_dialog_background</item>
+        <item name="android:editTextStyle">@style/FolDialogField</item>
+    </style>
+
+    <style name="FolDialogField" parent="android:style/Widget.Material.EditText">
+        <item name="android:background">@drawable/fol_input</item>
+        <item name="android:backgroundTint">@null</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:textColor">@color/fol_text</item>
+        <item name="android:textColorHint">@color/fol_secondary</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+</resources>

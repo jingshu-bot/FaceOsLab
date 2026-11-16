@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+    <application android:allowBackup="false" android:label="Face OS Lab" android:theme="@style/AppTheme" android:supportsRtl="true">
+        <activity android:name=".ui.MainActivity" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity>
+        <service android:name=".ai.AiInferenceService" android:exported="false" android:process=":ai" />
+        <service android:name=".ai.LocalInferenceService" android:exported="false" />
+    </application>
+</manifest>
