@@ -59,7 +59,7 @@ class GlassUiController(
         }
         view<Button>(R.id.home_help).setOnClickListener {
             AlertDialog.Builder(activity).setTitle("欢迎使用 Face OS Lab")
-                .setMessage("从人员管理录入人脸，在核验页查看实时检测、活体与身份结果。系统页可查看运行状态、修改实验配置和导出数据。\n\n核验记录展示本次运行中的真实判定，不保存照片。")
+                .setMessage("从人员管理录入人脸，在核验页查看实时检测、活体与身份结果。系统页可查看运行状态、修改实验配置和导出数据。\n\n核验完成后同一人只记一条，低频等待换人；点击再次核验可重验当前人。停止核验会关闭相机。不保存照片。")
                 .setPositiveButton("知道了",null).show()
         }
         view<Button>(R.id.record_filter).setOnClickListener { showFilter(it) }
@@ -103,6 +103,7 @@ class GlassUiController(
         val done = message.contains("相似度") || message.startsWith("已注册")
         val processing = !done && message.contains("活体分数")
         view<TextView>(R.id.verify_state_title).text = when {
+            message.startsWith("本次核验完成") -> "核验完成 · 等待换人"
             message.startsWith("已停止核验") -> "核验已停止"
             message.startsWith("已注册") -> "注册完成"
             done && message.contains("未知身份") -> "未能确认身份"
@@ -124,10 +125,9 @@ class GlassUiController(
     private data class Decision(val name: String,val detail: String,val passed: Boolean,val epoch: Long,val seq: Long)
     private fun decisions(): List<Decision> {
         return eventSnapshot().asReversed().asSequence().filter {
-            val kind=it.getString("event");val name=it.getString("note").orEmpty()
-            kind == "live_fail" || (kind == "recognized" && !name.startsWith("已注册") && !name.startsWith("姓名重复"))
+            it.getString("event") == "verification_result"
         }.map {
-            val recognized=it.getString("event") == "recognized"
+            val recognized=it.getString("decision") == "recognized"
             val name=if (recognized) it.getString("note").orEmpty() else "活体未通过"
             Decision(name,if (recognized) String.format(Locale.CHINA,"相似度 %.3f",it.getDouble("similarity"))
                 else String.format(Locale.CHINA,"活体分数 %.3f",it.getDouble("score")),

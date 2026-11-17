@@ -36,7 +36,7 @@ class MetricsRecorder(private val config: LabConfig) {
     @Synchronized fun snapshot() = rows.map { Bundle(it) }
     fun export(context: Context): File {
         val file = File(context.getExternalFilesDir(null), "events_${System.currentTimeMillis()}.csv")
-        val keys = listOf("seq","epoch","event","t_ns","pid","tid","frame_ns","sent_ns","recv_ns","callback_ns","start_ns","done_ns","stage_ms","e2e_ms","score","similarity","note")
+        val keys = listOf("seq","epoch","event","decision","t_ns","pid","tid","frame_ns","sent_ns","recv_ns","callback_ns","start_ns","done_ns","stage_ms","e2e_ms","score","similarity","note")
         fun esc(v: Any?) = "\"" + (v?.toString() ?: "").replace("\"","\"\"") + "\""
         file.bufferedWriter().use { out ->
             out.appendLine("config," + keys.joinToString(","))

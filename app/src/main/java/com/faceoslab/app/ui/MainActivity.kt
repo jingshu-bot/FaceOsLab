@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private val main=Handler(Looper.getMainLooper())
     private val disk=Executors.newSingleThreadExecutor { r->Thread(r,"oslab-export") }
     private val enrollName=AtomicReference("")
+    private val verification=VerificationSession()
     private var active=false
     @Volatile private var recognitionRequested=false
     @Volatile private var epoch=0L
@@ -60,6 +61,11 @@ class MainActivity : ComponentActivity() {
             val sys=insets.getInsets(WindowInsetsCompat.Type.systemBars());v.setPadding(padding+sys.left,padding+sys.top,padding+sys.right,padding+sys.bottom);insets
         }
         recognitionRequested=savedInstanceState?.getBoolean("recognition_requested") ?: false
+        savedInstanceState?.getString("verified_name")?.let { name ->
+            verification.restore(VerificationSession.Completed(name,
+                savedInstanceState.getFloatArray("verified_embedding"),
+                savedInstanceState.getString("verified_message").orEmpty()))
+        }
         config=readConfig();metrics=SessionRecorder.get(config)
         result=findViewById(R.id.result);status=findViewById(R.id.status)
         preview=findViewById(R.id.preview);overlay=findViewById(R.id.overlay)
@@ -84,35 +90,47 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart();active=true
         ensureClient()
-        if(recognitionRequested) startRecognition()
+        if(recognitionRequested) startRecognition(resetSession=false)
         else result.text="已停止核验，点击开始核验继续"
         main.post(tick)
     }
     override fun onSaveInstanceState(outState: Bundle) {
         if(::glassUi.isInitialized) outState.putString("ui_page",glassUi.currentPage)
         outState.putBoolean("recognition_requested",recognitionRequested)
+        verification.snapshot()?.let {
+            outState.putString("verified_name",it.name)
+            outState.putFloatArray("verified_embedding",it.embedding)
+            outState.putString("verified_message",it.message)
+        }
         super.onSaveInstanceState(outState)
     }
     override fun onStop() { active=false;stopPipeline();main.removeCallbacks(tick);super.onStop() }
     override fun onDestroy() { disk.shutdown();super.onDestroy() }
-    private fun startRecognition() {
+    private fun startRecognition(resetSession: Boolean=true) {
+        if(resetSession) {
+            val pendingName=enrollName.getAndSet("")
+            stopPipeline()
+            enrollName.set(pendingName)
+            verification.rearm()
+        }
         recognitionRequested=true;updateRecognitionControls()
         if(!active) return
         if(ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED) {
-            result.text="正在启动核验，请正对摄像头"
+            result.text=verification.snapshot()?.message ?: "正在启动核验，请正对摄像头"
             preview.post { startPipeline() }
         } else permission.launch(Manifest.permission.CAMERA)
     }
     private fun stopRecognition() {
-        recognitionRequested=false;stopPipeline();ensureClient()
+        recognitionRequested=false;verification.rearm();stopPipeline();ensureClient()
         identity="";liveText="";liveHistory.clear();lastLiveNs=0
         updateRecognitionControls()
         result.text="已停止核验，点击开始核验继续"
     }
     private fun updateRecognitionControls() {
         findViewById<Button>(R.id.permission).apply {
-            isEnabled=!recognitionRequested
-            text=if(recognitionRequested) "核验中" else "开始核验"
+            val completed=verification.snapshot()!=null
+            isEnabled=!recognitionRequested || completed
+            text=if(completed && recognitionRequested) "再次核验" else if(recognitionRequested) "核验中" else "开始核验"
         }
         findViewById<Button>(R.id.stop_recognition).isEnabled=recognitionRequested
         findViewById<View>(R.id.recognition_paused).visibility=if(recognitionRequested) View.GONE else View.VISIBLE
@@ -130,13 +148,19 @@ class MainActivity : ComponentActivity() {
         if(!active || !recognitionRequested || frames!=null) return
         epoch=Events.now();val thisEpoch=epoch;lastFrame=0;lastDecision=0;lastNoFace=0;liveHistory.clear();identity="";liveText=""
         ensureClient()
-        frames=FrameProducer(this,config,epoch,{ if(recognitionRequested && epoch==thisEpoch) client?.submit(it) ?: false else false },{ f->
+        frames=FrameProducer(this,config,epoch,{ request ->
+            if(!recognitionRequested || epoch!=thisEpoch) false
+            else if(request.getString("enroll").isNullOrBlank() && !verification.shouldSubmit(Events.now())) true
+            else client?.submit(request) ?: false
+        },{ f->
             main.post {
                 if(!active || epoch!=thisEpoch || f.seq<lastFrame) return@post
                 lastFrame=f.seq;overlay.frame=f
                 if(f.faces.size!=1) {
                     lastNoFace=f.seq;liveHistory.clear();identity="";liveText=""
-                    result.text=if(f.faces.isEmpty()) "没有检测到人脸" else "检测到${f.faces.size}张脸 仅单人时执行活体和识别"
+                    verification.clearCandidate()
+                    if(verification.snapshot()==null)
+                        result.text=if(f.faces.isEmpty()) "没有检测到人脸" else "检测到${f.faces.size}张脸 仅单人时执行活体和识别"
                 }
             }
         },{ b->if(epoch==thisEpoch) metrics.record(b);if(b.getString("event")=="error") main.post { if(active && epoch==thisEpoch) result.text=b.getString("note") } },
@@ -155,12 +179,12 @@ class MainActivity : ComponentActivity() {
         val event=b.getString("event")
         if(event=="status") { serviceStatus=b.getString("note").orEmpty();return }
         if(event=="deleted") { identity="";result.text=b.getString("note");return }
-        metrics.record(b)
+        metrics.record(Bundle(b).apply { remove("embedding") })
         val seq=b.getLong("seq")
         if(b.getLong("epoch")!=epoch || seq<lastNoFace || seq<lastDecision) return
         val frameNs=b.getLong("frame_ns")
         if(frameNs>0 && Events.now()-frameNs>1500000000L) return
-        if(event=="live_pass" || event=="live_fail") {
+        if((event=="live_pass" || event=="live_fail") && verification.snapshot()==null) {
             if(Events.now()-lastLiveNs>800000000) liveHistory.clear()
             lastLiveNs=Events.now();liveHistory.addLast(event=="live_pass");if(liveHistory.size>3) liveHistory.removeFirst()
             val stable=liveHistory.size>=3 && liveHistory.count { it }>=2
@@ -169,11 +193,33 @@ class MainActivity : ComponentActivity() {
             result.text="$liveText\n$identity"
         }
         if(event=="recognized") {
-            lastDecision=seq;identity="${b.getString("note")} 相似度 %.3f".format(b.getDouble("similarity"))
-            result.text="$liveText\n$identity";display(b)
+            if(seq==lastDecision) return
+            lastDecision=seq
+            val name=b.getString("note").orEmpty()
+            val text="$name 相似度 %.3f".format(b.getDouble("similarity"))
+            if(name.startsWith("已注册") || name.startsWith("姓名重复")) {
+                lastDecision=seq;result.text=text;display(b);return
+            }
+            val message="本次核验完成\n$text\n同一人不再重复记录，换人后自动核验"
+            if(verification.accept(name,b.getFloatArray("embedding"),message,Events.now(),config.matchThreshold)) {
+                lastDecision=seq;identity=text;liveText=""
+                recordVerification(b)
+                updateRecognitionControls()
+                result.text=message
+                display(b)
+            }
         }
-        if(event=="live_fail") display(b)
-        if(event in setOf("error","timeout","busy")) { identity="";result.text="${b.getString("note")}\n注册未成功时请重新点击注册" }
+        if(event=="live_fail" && verification.recordFailure()) { recordVerification(b);display(b) }
+        if(event in setOf("error","timeout","busy") && verification.snapshot()==null) {
+            identity="";result.text="${b.getString("note")}\n注册未成功时请重新点击注册"
+        }
+    }
+    private fun recordVerification(b: Bundle) {
+        metrics.record(Bundle(b).apply {
+            putString("decision",b.getString("event"))
+            putString("event","verification_result")
+            remove("embedding")
+        })
     }
     private fun display(b: Bundle) {
         // This timestamps TextView assignment, not the physical screen presentation.
@@ -184,10 +230,10 @@ class MainActivity : ComponentActivity() {
     private val tick=object : Runnable { override fun run() {
         if(!active) return
         client?.poll()
-        if(identity.isNotBlank() && Events.now()-lastLiveNs>1500000000L) {
+        if(verification.snapshot()==null && identity.isNotBlank() && Events.now()-lastLiveNs>1500000000L) {
             identity="";liveText="";result.text="等待新的有效人脸结果"
         }
-        status.text="采集 ${if(recognitionRequested) "运行中" else "已停止"}\n配置 ${config.label()}\n主进程 ${ProcInfo.summary()}\n服务 ${client?.state} 请求=${client?.requests} 连接次数=${client?.reconnects}\n${frames?.snapshot() ?: "相机与检测已停止"}\n$serviceStatus\n${metrics.summary()}\n端到端=回调收到后UI赋值时间 准确呈现时间请用系统Trace\n单进程服务PID应等于主PID 双进程应不同"
+        status.text="采集 ${if(!recognitionRequested) "已停止" else if(verification.snapshot()!=null) "本次已完成，低频等待换人" else "核验中"}\n配置 ${config.label()}\n主进程 ${ProcInfo.summary()}\n服务 ${client?.state} 请求=${client?.requests} 连接次数=${client?.reconnects}\n${frames?.snapshot() ?: "相机与检测已停止"}\n$serviceStatus\n${metrics.summary()}\n端到端=回调收到后UI赋值时间 准确呈现时间请用系统Trace\n单进程服务PID应等于主PID 双进程应不同"
         main.postDelayed(this,700)
     } }
     private fun inputName(title: String,message: String,fn: (String)->Unit) {
@@ -220,7 +266,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val newConfig=LabConfig(dual.isChecked,d!!,l!!,c!!,i,m,t,opt.isChecked)
                 val next={
-                    stopPipeline();config=newConfig
+                    stopPipeline();verification.rearm();updateRecognitionControls();config=newConfig
                     getPreferences(0).edit().putBoolean("dual",config.dual).putInt("det",config.detectThreads)
                         .putInt("live",config.liveThreads).putInt("cap",config.capacity).putLong("interval",config.intervalMs)
                         .putFloat("mt",config.matchThreshold).putFloat("lt",config.liveThreshold).putBoolean("opt",config.optimized).apply()

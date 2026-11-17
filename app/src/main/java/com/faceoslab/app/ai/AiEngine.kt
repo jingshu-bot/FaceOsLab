@@ -59,6 +59,7 @@ class AiEngine(private val context: Context, private val config: LabConfig) : Au
                             if(store.enroll(name,emb)) "已注册 $name" to 1f else "姓名重复 请先删除" to 0f
                         } else store.match(emb,config.matchThreshold)
                         emit(event(req,"recognized",match.first).apply {
+                            putFloatArray("embedding",emb)
                             putDouble("similarity",match.second.toDouble());putLong("start_ns",t)
                             putLong("done_ns",Events.now());putDouble("stage_ms",(Events.now()-t)/1e6)
                             putDouble("score",score.toDouble()); putString("names",store.names().joinToString("、"))
