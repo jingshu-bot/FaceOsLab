@@ -280,7 +280,17 @@ class MainActivity : ComponentActivity() {
                 } }
             }.setNegativeButton("取消",null).show()
     }
-    private fun readConfig(): LabConfig { val p=getPreferences(0);return LabConfig(p.getBoolean("dual",true),p.getInt("det",1),p.getInt("live",1),p.getInt("cap",2),p.getLong("interval",120),p.getFloat("mt",.6f),p.getFloat("lt",.8f),p.getBoolean("opt",false)) }
+    private fun readConfig(): LabConfig {
+        val p=getPreferences(0)
+        // Apply the requested 0.7 setting once on upgrade; preserve subsequent manual edits.
+        if(p.getInt("live_threshold_revision",0)<1) {
+            p.edit().putFloat("lt",LabConfig.DEFAULT_LIVE_THRESHOLD)
+                .putInt("live_threshold_revision",1).apply()
+        }
+        return LabConfig(p.getBoolean("dual",true),p.getInt("det",1),p.getInt("live",1),
+            p.getInt("cap",2),p.getLong("interval",120),p.getFloat("mt",.6f),
+            p.getFloat("lt",LabConfig.DEFAULT_LIVE_THRESHOLD),p.getBoolean("opt",false))
+    }
     private fun export() { val current=metrics;disk.execute { val r=runCatching { current.export(this) };main.post { result.text=r.fold({"已导出 ${it.absolutePath}\n使用ADB拉取 详见README"},{"导出失败 ${it.message}"}) } } }
 }
 
