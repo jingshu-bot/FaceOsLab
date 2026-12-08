@@ -14,17 +14,28 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.faceoslab.app.R
 import java.util.Locale
+import java.text.SimpleDateFormat
+import java.util.Date
+import android.graphics.BitmapFactory
+import com.faceoslab.app.data.PersonAvatar
+import com.faceoslab.app.data.PublicSamples
 
 /** Presentation only: routing, input filtering, and views derived from existing engine events. */
 class GlassUiController(
     private val activity: ComponentActivity,
     private val eventSnapshot: () -> List<Bundle>,
     private val templateNames: () -> List<String>,
-    initialPage: String = "home"
+    initialPage: String = "home",
+    private val onPageChanged: (String) -> Unit = {},
+    private val onImportSample: (String) -> Unit = {},
+    private val onExportHistory: () -> Unit = {},
+    private val onRecordDetail: (String)->Unit = {},
+    private val onExportReport: (String,String)->Unit = {_,_->}
 ) {
     private val pages = mapOf(
         "home" to R.id.homePage, "verify" to R.id.verifyPage,
-        "records" to R.id.recordsPage, "system" to R.id.systemPage, "people" to R.id.peoplePage
+        "records" to R.id.recordsPage, "system" to R.id.systemPage, "people" to R.id.peoplePage,
+        "tasks" to R.id.tasksPage,"task_detail" to R.id.taskDetailPage,"experiments" to R.id.experimentsPage
     )
     private val nav = mapOf(
         "home" to R.id.nav_home, "verify" to R.id.nav_verify,
@@ -32,7 +43,6 @@ class GlassUiController(
     )
     var currentPage = "home"; private set
     private var filter = "all"
-    private var lastResult = ""
     private var lastPeople = emptyList<String>()
     private var peopleRendered = false
     private var lastRefresh = 0L
@@ -59,12 +69,18 @@ class GlassUiController(
         }
         view<Button>(R.id.home_help).setOnClickListener {
             AlertDialog.Builder(activity).setTitle("欢迎使用 Face OS Lab")
-                .setMessage("从人员管理录入人脸，在核验页查看实时检测、活体与身份结果。系统页可查看运行状态、修改实验配置和导出数据。\n\n核验完成后同一人只记一条，低频等待换人；点击再次核验可重验当前人。停止核验会关闭相机。不保存照片。")
+                .setMessage("每轮只生成一条最终记录，保存在本机，重新打开仍可查看。成功后等待下一位，失败后可重新核验。\n\n录入时保存人脸特征和一张头像；删除人员会同时删除头像。人员页提供有来源的公开样例，需主动导入。公开照片不代表活体通过。")
                 .setPositiveButton("知道了",null).show()
         }
         view<Button>(R.id.record_filter).setOnClickListener { showFilter(it) }
+        view<Button>(R.id.history_export).setOnClickListener { onExportHistory() }
+        view<Button>(R.id.record_pdf).setOnClickListener { onExportReport(filter,view<EditText>(R.id.record_query).text.toString()) }
+        view<Button>(R.id.demo_cases).setOnClickListener { showCases() }
         watch(R.id.record_query) { renderRecords() }
-        watch(R.id.result) { updateResult(it) }
+        watch(R.id.result) {
+            if ((currentPage=="home" || currentPage=="records") && SystemClock.elapsedRealtime()-lastRefresh>1500)
+                renderRecords()
+        }
         watch(R.id.status) {
             val pids = Regex("pid=(\\d+)").findAll(it).map { m -> m.groupValues[1] }.toList()
             view<TextView>(R.id.main_pid).text = pids.getOrNull(0) ?: "—"
@@ -73,7 +89,10 @@ class GlassUiController(
         }
         activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (currentPage != "home") showPage("home")
+                if(currentPage=="task_detail") showPage("tasks")
+                else if(currentPage=="tasks") showPage("system")
+                else if(currentPage=="experiments") showPage("system")
+                else if (currentPage != "home") showPage("home")
                 else { isEnabled = false; activity.onBackPressedDispatcher.onBackPressed() }
             }
         })
@@ -92,27 +111,17 @@ class GlassUiController(
                 ViewGroup.FOCUS_AFTER_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         // Keep TextureView attached so CameraX can create its surface before the verify page opens.
-        nav.forEach { (key,id) -> view<Button>(id).isSelected = key == target || (target == "people" && key == "home") }
+        nav.forEach { (key,id) -> view<Button>(id).isSelected = key == target || (target == "people" && key == "home") ||
+            (key=="system" && target in setOf("tasks","task_detail","experiments")) }
+        val previousPage=currentPage
         currentPage = target
+        if(previousPage!=target) onPageChanged(target)
         if (target == "people") renderPeople()
         if (target == "home" || target == "records") renderRecords()
     }
-    private fun updateResult(message: String) {
-        if (message == lastResult) return
-        lastResult = message
-        val done = message.contains("相似度") || message.startsWith("已注册")
-        val processing = !done && message.contains("活体分数")
-        view<TextView>(R.id.verify_state_title).text = when {
-            message.startsWith("本次核验完成") -> "核验完成 · 等待换人"
-            message.startsWith("已停止核验") -> "核验已停止"
-            message.startsWith("已注册") -> "注册完成"
-            done && message.contains("未知身份") -> "未能确认身份"
-            done -> "识别完成"
-            processing -> "正在核验"
-            message.contains("权限") -> "开启相机"
-            else -> "准备采集"
-        }
-        val selected = if (done) 2 else if (processing) 1 else 0
+    fun setVerificationState(title: String,step: Int) {
+        view<TextView>(R.id.verify_state_title).text=title
+        val selected=step.coerceIn(0,2)
         val dots = listOf(R.id.step_dot_0,R.id.step_dot_1,R.id.step_dot_2)
         val labels = listOf(R.id.step_label_0,R.id.step_label_1,R.id.step_label_2)
         for (i in 0..2) {
@@ -122,17 +131,28 @@ class GlassUiController(
         }
         if ((currentPage == "home" || currentPage == "records") && SystemClock.elapsedRealtime()-lastRefresh > 1500) renderRecords()
     }
-    private data class Decision(val name: String,val detail: String,val passed: Boolean,val epoch: Long,val seq: Long)
+    fun refreshRecords() { if(currentPage=="home" || currentPage=="records") renderRecords() }
+    fun refreshPeople() { peopleRendered=false;if(currentPage=="people") renderPeople() }
+    private data class Decision(val name: String,val detail: String,val passed: Boolean,val recordId: String,val person: String)
     private fun decisions(): List<Decision> {
         return eventSnapshot().asReversed().asSequence().filter {
-            it.getString("event") == "verification_result"
+            it.getString("event")=="verification_result"
         }.map {
-            val recognized=it.getString("decision") == "recognized"
-            val name=if (recognized) it.getString("note").orEmpty() else "活体未通过"
-            Decision(name,if (recognized) String.format(Locale.CHINA,"相似度 %.3f",it.getDouble("similarity"))
-                else String.format(Locale.CHINA,"活体分数 %.3f",it.getDouble("score")),
-                recognized && name.isNotBlank() && name != "未知身份",it.getLong("epoch"),it.getLong("seq"))
-        }.distinctBy { it.epoch to it.seq }.take(30).toList()
+            val decision=it.getString("decision")
+            val passed=it.getBoolean("passed")
+            val name=when(decision) {
+                "passed" -> it.getString("note").orEmpty()
+                "unknown" -> "身份未确认"
+                "live_failed" -> "活体未通过"
+                else -> "核验超时"
+            }
+            val description=if(decision=="passed" || decision=="unknown")
+                String.format(Locale.CHINA,"相似度 %.3f",it.getDouble("similarity"))
+                else if(decision=="live_failed") "本轮未能确认活体，请重新核验"
+                else "未在规定时间内完成采集"
+            val date=SimpleDateFormat("MM-dd HH:mm:ss",Locale.CHINA).format(Date(it.getLong("recorded_at_ms")))
+            Decision(name,"$date\n$description",passed,it.getString("record_id").orEmpty(),it.getString("note").orEmpty())
+        }.distinctBy { it.recordId }.toList()
     }
     private fun label(text: String,size: Float = 14f,muted: Boolean = false) = TextView(activity).apply {
         this.text=text;textSize=size;setTextColor(color(if (muted) R.color.fol_secondary else R.color.fol_text))
@@ -140,6 +160,13 @@ class GlassUiController(
     private fun icon(res: Int,size: Int = 32) = ImageView(activity).apply {
         setImageResource(res);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
         layoutParams=LinearLayout.LayoutParams(dp(size),dp(size)).apply { marginEnd=dp(12) }
+    }
+    private fun avatar(name: String,size: Int=44): ImageView = icon(R.drawable.fol_color_profile,size).apply {
+        val image=PersonAvatar.load(activity,name)
+        if(image!=null) setImageBitmap(image)
+        scaleType=ImageView.ScaleType.CENTER_CROP
+        setBackgroundResource(R.drawable.fol_glass_card);clipToOutline=true
+        contentDescription="$name 的头像"
     }
     private fun card(): LinearLayout = LinearLayout(activity).apply {
         orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
@@ -150,13 +177,15 @@ class GlassUiController(
     private fun render(containerId: Int,items: List<Decision>) {
         val box=view<LinearLayout>(containerId);box.removeAllViews()
         items.forEach { item ->
-            val row=card();row.addView(icon(R.drawable.fol_color_profile))
+            val row=card();row.addView(avatar(item.person))
+            row.isClickable=true;row.isFocusable=true;row.contentDescription="查看核验详情 "+item.recordId
+            row.setOnClickListener { onRecordDetail(item.recordId) }
             val words=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL
                 layoutParams=LinearLayout.LayoutParams(0,-2,1f) }
             words.addView(label(item.name).apply { setTypeface(typeface,1) })
             words.addView(label(item.detail,11f,true).apply { setPadding(0,dp(5),0,0) })
             row.addView(words)
-            row.addView(label(if(item.passed) "已识别" else "未确认",11f).apply {
+            row.addView(label(if(item.passed) "已通过" else "未通过",11f).apply {
                 setTextColor(color(if(item.passed) R.color.fol_success else R.color.fol_danger))
                 setPadding(dp(10),dp(5),dp(10),dp(5))
                 setBackgroundResource(if(item.passed) R.drawable.fol_chip_success else R.drawable.fol_chip_failure)
@@ -189,12 +218,61 @@ class GlassUiController(
             row.addView(label("暂无已注册人员\n点击新增人员，录入本人人脸",13f,true));box.addView(row)
         }
         names.forEach { name ->
-            val row=card();row.addView(icon(R.drawable.fol_color_profile))
-            val words=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL }
+            val row=card();row.addView(avatar(name,56))
+            val words=LinearLayout(activity).apply {
+                orientation=LinearLayout.VERTICAL;layoutParams=LinearLayout.LayoutParams(0,-2,1f)
+            }
             words.addView(label(name).apply { setTypeface(typeface,1) })
-            words.addView(label("本地人脸模板",11f,true).apply { setPadding(0,dp(5),0,0) })
+            words.addView(label(if(name.startsWith("公开样例 · ")) "公开样例模板 · 相机核验仍检查活体" else "本地人脸模板与头像",11f,true).apply { setPadding(0,dp(5),0,0) })
             row.addView(words);box.addView(row)
         }
+        box.addView(label("公开人像案例",16f).apply { setPadding(0,dp(16),0,dp(8));setTypeface(typeface,1) })
+        box.addView(label("公开授权图片，可查看来源并导入演示模板；不生成核验记录。",12f,true).apply { setPadding(0,0,0,dp(12)) })
+        PublicSamples.all.forEach { sample ->
+            val row=card()
+            val image=icon(R.drawable.fol_color_profile,56).apply {
+                activity.assets.open(sample.asset).use { setImageBitmap(BitmapFactory.decodeStream(it)) }
+                scaleType=ImageView.ScaleType.CENTER_CROP
+                contentDescription=sample.name+" 公开人像"
+            }
+            row.addView(image)
+            val text=LinearLayout(activity).apply {
+                orientation=LinearLayout.VERTICAL;layoutParams=LinearLayout.LayoutParams(0,-2,1f)
+            }
+            text.addView(label(sample.name,14f));text.addView(label(sample.credit,10f,true))
+            text.addView(label(if(names.contains(sample.name)) "已导入 · 点此查看来源" else "未导入 · 点此查看或导入",11f,true))
+            row.addView(text);row.isClickable=true;row.isFocusable=true
+            row.contentDescription="查看公开样例 "+sample.id
+            row.setOnClickListener {
+                val photo=ImageView(activity).apply {
+                    activity.assets.open(sample.asset).use { setImageBitmap(BitmapFactory.decodeStream(it)) }
+                    adjustViewBounds=true;maxHeight=dp(280);scaleType=ImageView.ScaleType.FIT_CENTER
+                }
+                AlertDialog.Builder(activity).setTitle(sample.name).setView(photo)
+                    .setMessage(sample.credit+"\n"+sample.source+"\n\n导入后可用于照片匹配演示。照片核验仍须经过活体检测，不能把样例导入当成活体通过。")
+                    .setPositiveButton(if(names.contains(sample.name)) "已导入" else "导入样例模板") { _,_ ->
+                        if(!names.contains(sample.name)) onImportSample(sample.id)
+                    }.setNegativeButton("关闭",null).show()
+            }
+            box.addView(row)
+        }
+    }
+    private fun showCases() {
+        val cases=listOf(
+            "本人核验" to "先在人员管理录入经本人同意的人脸，再开始核验。通过后只产生一条记录，同一人停留不重复增加。",
+            "陌生人未通过" to "由尚未录入的参与者面对摄像头。观察真实结果，身份无法确认应显示未通过；记录实际分数，不预设模型一定判断正确。",
+            "公开照片与回放" to "先导入公开样例，再用另一设备展示其照片或视频。记录实际活体与身份结果；照片不因已经入库而跳过活体，不将误接受改写成通过演示结论。",
+            "多人入镜" to "两人同时进入画面，系统应提示只允许单人；不要生成身份通过记录。调整为单人后重试。",
+            "超时与取消" to "开始后保持无脸，12 秒后应新增一条超时记录。再开始并立即停止，取消不新增失败记录。",
+            "换人重新核验" to "甲通过后乙进入，连续两次监测到身份变化只启动新一轮；乙必须得到新一轮核验结果。",
+            "重启与升级保留" to "先完成一轮，等记录页出现带时间的结果。彻底关闭应用再打开，应仍能看到相同记录；覆盖安装新版同样保留。卸载或清除应用数据会删除本地数据。",
+            "头像与删除" to "新录入人员后查看头像，关闭重开仍应存在。旧版人员可能没有头像，不影响模板匹配；删除人员应同时删除其模板与头像，已有历史结果保留。"
+        )
+        AlertDialog.Builder(activity).setTitle("演示与验收案例")
+            .setItems(cases.map { it.first }.toTypedArray()) { _,index ->
+                AlertDialog.Builder(activity).setTitle(cases[index].first).setMessage(cases[index].second)
+                    .setPositiveButton("知道了",null).show()
+            }.setNegativeButton("关闭",null).show()
     }
     private fun showFilter(anchor: View) {
         popup?.dismiss()
@@ -202,7 +280,7 @@ class GlassUiController(
         val window=PopupWindow(content,dp(168),ViewGroup.LayoutParams.WRAP_CONTENT,true)
         window.setBackgroundDrawable(activity.getDrawable(R.drawable.fol_glass_popup))
         window.elevation=dp(12).toFloat();window.isOutsideTouchable=true
-        listOf("all" to "全部","pass" to "已识别","fail" to "未确认").forEach { (key,name) ->
+        listOf("all" to "全部","pass" to "已通过","fail" to "未通过").forEach { (key,name) ->
             content.addView(label((if(filter==key) "✓  " else "    ")+name,14f).apply {
                 gravity=Gravity.CENTER_VERTICAL;setPadding(dp(12),0,dp(12),0)
                 layoutParams=LinearLayout.LayoutParams(-1,dp(48))

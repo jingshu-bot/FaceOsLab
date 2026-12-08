@@ -12,3 +12,4 @@
 模型下载与转换脚本会记录SHA-256。上游许可页未来可能更新，重新获取权重时请保留当时的许可文本和来源记录。
 
 - UI assets: user-supplied FaceOsLab UI kit; Microsoft Fluent UI System Icons (MIT). See docs/licenses/Fluent-Icons-MIT.txt and fluent_sources.json. Generated illustrations are decorative assets, not real application screenshots.
+- Public portrait examples: NASA / Eileen Collins and James S. Davis / U.S. Navy / Grace Hopper, public domain. Sources, credits and bundled hashes: docs/licenses/Public-Portrait-Sources.md and app/src/main/assets/public_faces/sources.json.

@@ -1,0 +1,7 @@
+<resources>
+    <item name="task_capture_state" type="id" />
+    <item name="tasks_start" type="id" />
+    <item name="tasks_stop" type="id" />
+    <item name="tasks_freeze" type="id" />
+    <item name="task_recent_list" type="id" />
+</resources>

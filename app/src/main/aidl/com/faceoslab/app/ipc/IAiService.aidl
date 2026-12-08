@@ -6,5 +6,8 @@ oneway interface IAiService {
     void submit(in Bundle request, IAiCallback callback);
     void status(IAiCallback callback);
     void deleteTemplate(String name, IAiCallback callback);
+    void importSample(String sampleId, IAiCallback callback);
+    void evaluate(String datasetJson, IAiCallback callback);
+    void cancelEvaluation();
     void crashForTest();
 }

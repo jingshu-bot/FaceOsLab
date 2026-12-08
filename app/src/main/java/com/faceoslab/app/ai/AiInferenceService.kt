@@ -9,11 +9,15 @@ import com.faceoslab.app.ipc.*
 
 open class AiInferenceService : Service() {
     private var engine: AiEngine?=null
+    private var engineConfig=""
     private fun send(cb: IAiCallback?, b: Bundle) { try { cb?.onEvent(b) } catch(_: RemoteException) { /* client left */ } }
     private val binder=object : IAiService.Stub() {
         override fun submit(request: Bundle, callback: IAiCallback?) { engine?.submit(request) { send(callback,it) } }
         override fun status(callback: IAiCallback?) { engine?.status { send(callback,it) } }
         override fun deleteTemplate(name: String, callback: IAiCallback?) { engine?.delete(name) { send(callback,it) } }
+        override fun importSample(sampleId: String, callback: IAiCallback?) { engine?.importSample(sampleId) { send(callback,it) } }
+        override fun evaluate(datasetJson: String,callback: IAiCallback?) { engine?.evaluate(datasetJson) { send(callback,it) } }
+        override fun cancelEvaluation() { engine?.cancelEvaluation() }
         override fun crashForTest() {
             if(BuildConfig.DEBUG && this@AiInferenceService !is LocalInferenceService) {
                 // Refuse to kill the local-process baseline: otherwise the UI would be killed as well.
@@ -22,7 +26,10 @@ open class AiInferenceService : Service() {
         }
     }
     override fun onBind(intent: Intent): IBinder {
-        if(engine==null) engine=AiEngine(this, LabConfig.from(intent.getBundleExtra("config") ?: Bundle()))
+        val config=LabConfig.from(intent.getBundleExtra("config") ?: Bundle())
+        if(engine==null || engineConfig!=config.label()) {
+            engine?.close();engine=AiEngine(this,config);engineConfig=config.label()
+        }
         return binder
     }
     override fun onDestroy() { engine?.close();engine=null;super.onDestroy() }

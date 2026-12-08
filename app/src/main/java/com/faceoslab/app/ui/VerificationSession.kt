@@ -2,35 +2,72 @@ package com.faceoslab.app.ui
 
 import kotlin.math.sqrt
 
-/**
- * A completed identity is latched until manual rearm or two consecutive different identities.
- * Monitoring still runs at a lower rate; it never creates a decision on its own.
- */
-class VerificationSession(private val monitorIntervalNs: Long = 900_000_000L) {
-    data class Completed(val name: String, val embedding: FloatArray?, val message: String)
+/** One final outcome per round. Change monitoring requests a new round, never accepts it. */
+class VerificationSession(
+    private val monitorIntervalNs: Long = 900_000_000L,
+    private val timeoutNs: Long = 12_000_000_000L
+) {
+    enum class Outcome { PASSED, UNKNOWN, LIVE_FAILED, TIMEOUT }
+    data class Completed(val name: String, val embedding: FloatArray?, val message: String,
+                         val outcome: Outcome = Outcome.PASSED) {
+        val passed: Boolean get() = outcome == Outcome.PASSED
+    }
     private var completed: Completed? = null
     private var candidateName: String? = null
     private var candidateEmbedding: FloatArray? = null
     private var candidateCount = 0
     private var candidateAt = 0L
     private var lastProbe: Long? = null
-    private var failureRecorded = false
+    private var sawLiveFailure = false
+    private var startedAt: Long? = null
 
     @Synchronized fun snapshot(): Completed? = completed?.let { it.copy(embedding = it.embedding?.copyOf()) }
 
     @Synchronized fun restore(value: Completed?) {
         completed = value?.copy(embedding = value.embedding?.copyOf())
+        startedAt = null
         lastProbe = null
+        sawLiveFailure = false
         clearCandidate()
-        failureRecorded = false
     }
 
-    @Synchronized fun rearm() = restore(null)
+    @Synchronized fun rearm(nowNs: Long = 0L) {
+        restore(null)
+        startedAt = nowNs
+    }
+
+    @Synchronized fun cancel() = restore(null)
+
+    @Synchronized fun remainingSeconds(nowNs: Long): Int {
+        val start = startedAt ?: return 0
+        val remaining = (timeoutNs - (nowNs - start)).coerceAtLeast(0L)
+        return ((remaining + 999_999_999L) / 1_000_000_000L).toInt()
+    }
+
+    @Synchronized fun timeoutOutcome(nowNs: Long): Outcome? {
+        val start = startedAt ?: return null
+        if (completed != null || nowNs - start < timeoutNs) return null
+        return if (sawLiveFailure) Outcome.LIVE_FAILED else Outcome.TIMEOUT
+    }
+
+    @Synchronized fun noteLiveFailure() {
+        if (completed == null && startedAt != null) sawLiveFailure = true
+    }
+
+    @Synchronized fun finish(name: String, embedding: FloatArray?, message: String,
+                             outcome: Outcome, nowNs: Long): Boolean {
+        if (startedAt == null || completed != null) return false
+        completed = Completed(name, embedding?.copyOf(), message, outcome)
+        lastProbe = nowNs
+        clearCandidate()
+        return true
+    }
 
     @Synchronized fun shouldSubmit(nowNs: Long): Boolean {
-        if (completed == null) return true
-        val previous = lastProbe
-        if (previous != null && nowNs - previous < monitorIntervalNs) return false
+        val previous = completed ?: return startedAt != null
+        if (!previous.passed) return false
+        val probe = lastProbe
+        if (probe != null && nowNs - probe < monitorIntervalNs) return false
         lastProbe = nowNs
         return true
     }
@@ -42,35 +79,24 @@ class VerificationSession(private val monitorIntervalNs: Long = 900_000_000L) {
         candidateAt = 0L
     }
 
-    @Synchronized fun recordFailure(): Boolean {
-        if (completed != null || failureRecorded) return false
-        failureRecorded = true
-        return true
-    }
-
-    @Synchronized fun accept(name: String, embedding: FloatArray?, message: String,
-                             nowNs: Long, threshold: Float): Boolean {
-        if (name.isBlank()) return false
-        val previous = completed
-        if (previous != null) {
-            if (same(previous.name, previous.embedding, name, embedding, threshold)) {
-                clearCandidate()
-                return false
-            }
-            if (candidateName != null && nowNs - candidateAt <= 3_000_000_000L &&
-                same(candidateName!!, candidateEmbedding, name, embedding, threshold)) {
-                candidateCount++
-            } else {
-                candidateName = name
-                candidateEmbedding = embedding?.copyOf()
-                candidateCount = 1
-            }
-            candidateAt = nowNs
-            if (candidateCount < 2) return false
+    @Synchronized fun observePerson(name: String, embedding: FloatArray?, nowNs: Long,
+                                    threshold: Float): Boolean {
+        val previous = completed ?: return false
+        if (!previous.passed || name.isBlank()) return false
+        if (same(previous.name, previous.embedding, name, embedding, threshold)) {
+            clearCandidate()
+            return false
         }
-        completed = Completed(name, embedding?.copyOf(), message)
-        lastProbe = nowNs
-        failureRecorded = false
+        if (candidateName != null && nowNs - candidateAt <= 3_000_000_000L &&
+            same(candidateName!!, candidateEmbedding, name, embedding, threshold)) {
+            candidateCount++
+        } else {
+            candidateName = name
+            candidateEmbedding = embedding?.copyOf()
+            candidateCount = 1
+        }
+        candidateAt = nowNs
+        if (candidateCount < 2) return false
         clearCandidate()
         return true
     }
@@ -78,7 +104,6 @@ class VerificationSession(private val monitorIntervalNs: Long = 900_000_000L) {
     private fun same(aName: String, a: FloatArray?, bName: String, b: FloatArray?, threshold: Float): Boolean {
         if (aName != bName) return false
         if (aName != "未知身份") return true
-        // Unknown people have no name key: compare transient embeddings rather than merging everyone.
         if (a == null || b == null || a.isEmpty() || a.size != b.size) return false
         var dot = 0.0; var aa = 0.0; var bb = 0.0
         for (i in a.indices) {

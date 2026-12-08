@@ -1,0 +1,20 @@
+<resources>
+    <item name="experiment_open" type="id" />
+    <item name="experiment_pick" type="id" />
+    <item name="experiment_help" type="id" />
+    <item name="experiment_run" type="id" />
+    <item name="experiment_compare" type="id" />
+    <item name="experiment_cancel" type="id" />
+    <item name="experiment_export" type="id" />
+    <item name="experiment_history" type="id" />
+    <item name="experiment_identity" type="id" />
+    <item name="experiment_variable" type="id" />
+    <item name="experiment_repeat_1" type="id" />
+    <item name="experiment_repeat_2" type="id" />
+    <item name="experiment_repeat_3" type="id" />
+    <item name="experiment_progress_card" type="id" />
+    <item name="experiment_status" type="id" />
+    <item name="experiment_samples" type="id" />
+    <item name="experiment_rounds" type="id" />
+    <item name="experiment_new" type="id" />
+</resources>

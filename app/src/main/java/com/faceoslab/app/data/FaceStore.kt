@@ -6,7 +6,7 @@ import org.json.*
 import java.io.File
 import kotlin.math.sqrt
 
-/** Only the currently bound inference service writes templates. No raw camera image is stored. */
+/** Only the currently bound inference service writes vectors. Thumbnails live separately in PersonAvatar. */
 class FaceStore(context: Context) {
     private val file = AtomicFile(File(context.filesDir,"faces.json"))
     private fun read(): JSONObject = if(file.baseFile.exists()) file.openRead().bufferedReader().use { JSONObject(it.readText()) } else JSONObject()
@@ -16,20 +16,27 @@ class FaceStore(context: Context) {
         catch(e: Exception) { file.failWrite(stream); throw e }
     }
     @Synchronized fun enroll(name: String, vector: FloatArray): Boolean {
+        return enrollMany(name,listOf(vector))
+    }
+    @Synchronized fun enrollMany(name: String,vectors: List<FloatArray>): Boolean {
         require(name.isNotBlank() && name.length<=32)
+        require(vectors.size in 1..3 && vectors.all { it.size==512 && it.all(Float::isFinite) })
         val r=read(); if(r.has(name)) return false
-        r.put(name,JSONArray(vector.map { it.toDouble() })); save(r); return true
+        r.put(name,JSONObject().put("templates",JSONArray(vectors.map { v -> JSONArray(v.map { it.toDouble() }) })))
+        save(r); return true
     }
     @Synchronized fun delete(name: String) { val r=read(); r.remove(name); save(r) }
     @Synchronized fun names() = read().keys().asSequence().toList().sorted()
     @Synchronized fun match(vector: FloatArray, threshold: Float): Pair<String,Float> {
-        var best=-1f; var who="未知身份"; val r=read()
-        for(name in r.keys()) {
-            val a=r.getJSONArray(name); if(a.length()!=vector.size) continue
-            var dot=0.0; var norm=0.0
-            for(i in vector.indices) { val v=a.getDouble(i); dot+=v*vector[i]; norm+=v*v }
-            val sim=(dot/sqrt(norm.coerceAtLeast(1e-12))).toFloat()
-            if(sim>best) { best=sim; who=name }
-        }; return (if(best>=threshold) who else "未知身份") to best
+        return TemplateVectors.match(templates(),vector,threshold)
+    }
+    @Synchronized fun templates(): Map<String,List<FloatArray>> {
+        val root=read()
+        fun vector(a: JSONArray)=FloatArray(a.length()) { a.getDouble(it).toFloat() }
+        return root.keys().asSequence().associateWith { name ->
+            val entry=root.get(name)
+            if(entry is JSONArray) listOf(vector(entry)) // Existing v1.0.6 single-template data.
+            else (entry as JSONObject).getJSONArray("templates").let { a -> (0 until a.length()).map { vector(a.getJSONArray(it)) } }
+        }
     }
 }

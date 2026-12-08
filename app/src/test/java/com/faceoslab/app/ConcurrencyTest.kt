@@ -7,6 +7,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class ConcurrencyTest {
+    @Test fun observerFailureCannotLeakPermitOrPreventTask() {
+        val pool=StageExecutor("observe",1,1);val ran=CountDownLatch(1)
+        assertTrue(pool.submit({ throw IllegalStateException("observer") }) { ran.countDown() })
+        assertTrue(ran.await(2,TimeUnit.SECONDS));pool.shutdown();pool.awaitDrained()
+        assertTrue(pool.snapshot().contains("permits=1/1 inFlight=0"))
+    }
     @Test fun capacityCountsRunningAndQueuedTogether() {
         val pool=StageExecutor("test",1,2);val hold=CountDownLatch(1)
         assertTrue(pool.submit { hold.await(2,TimeUnit.SECONDS) })

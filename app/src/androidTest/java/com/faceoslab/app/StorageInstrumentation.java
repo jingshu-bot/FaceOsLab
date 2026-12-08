@@ -1,0 +1,96 @@
+package com.faceoslab.app;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.os.Bundle;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import com.faceoslab.app.data.VerificationHistory;
+import com.faceoslab.app.data.PersonAvatar;
+import com.faceoslab.app.data.FaceStore;
+import com.faceoslab.app.data.PublicSamples;
+import com.faceoslab.app.ai.AiEngine;
+import com.faceoslab.app.ai.ScrfdDetector;
+import com.faceoslab.app.ai.FaceAlign;
+import com.faceoslab.app.ai.ImageOps;
+import com.faceoslab.app.ai.EdgeFaceRecognizer;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.io.File;
+import java.util.List;
+
+/** Durable storage and real-model public-image tests. No claim of liveness accuracy. */
+public class StorageInstrumentation extends Instrumentation {
+    private String phase;
+    @Override public void onCreate(Bundle args) { super.onCreate(args);phase=args.getString("phase","seed");start(); }
+    private void check(boolean value,String why) { if(!value)throw new AssertionError(why); }
+    private Bundle row(String id,long round,String name,long time) {
+        Bundle b=new Bundle();b.putString("event","verification_result");b.putString("record_id",id);
+        b.putLong("round_id",round);b.putLong("recorded_at_ms",time);b.putString("note",name);
+        b.putString("decision","passed");b.putBoolean("passed",true);b.putDouble("similarity",.83);return b;
+    }
+    @Override public void onStart() {
+        Bundle answer=new Bundle();
+        try {
+            VerificationHistory history=new VerificationHistory(getTargetContext());
+            if("seed".equals(phase)) {
+                long before=history.count();
+                history.append(row("storage-test-a",7,"重启保存测试",1700000000000L));
+                history.append(row("storage-test-a",7,"重复回调不应新增",1700000000000L));
+                history.append(row("storage-test-b",7,"相同轮次编号跨进程仍独立",1700000001000L));
+                check(history.count()==before+2,"UUID dedup or cross-session records failed");
+                history.close();history=new VerificationHistory(getTargetContext());
+                check(history.count()==before+2,"Database reopen lost records");
+                byte[] rgb=new byte[112*112*3];java.util.Arrays.fill(rgb,(byte)140);
+                PersonAvatar.INSTANCE.save(getTargetContext(),"avatar-restart-test",rgb);
+                Bitmap thumb=PersonAvatar.INSTANCE.load(getTargetContext(),"avatar-restart-test");
+                check(thumb!=null&&thumb.getWidth()==112,"Avatar save failed");thumb.recycle();
+            } else if("restart".equals(phase)) {
+                List<Bundle> records=history.snapshot(500);
+                check(records.stream().anyMatch(b -> "storage-test-a".equals(b.getString("record_id"))),"Record lost after process restart");
+                check(records.stream().anyMatch(b -> "storage-test-b".equals(b.getString("record_id"))),"Same-round separate record lost");
+                File csv=history.export(getTargetContext());String text=new String(java.nio.file.Files.readAllBytes(csv.toPath()),java.nio.charset.StandardCharsets.UTF_8);
+                check(text.contains("storage-test-a")&&text.contains("相同轮次编号"),"History export missing old records");
+                Bitmap thumb=PersonAvatar.INSTANCE.load(getTargetContext(),"avatar-restart-test");
+                check(thumb!=null,"Avatar lost after process restart");thumb.recycle();
+                PersonAvatar.INSTANCE.delete(getTargetContext(),"avatar-restart-test");
+                check(PersonAvatar.INSTANCE.load(getTargetContext(),"avatar-restart-test")==null,"Avatar delete failed");
+            } else if("monitor".equals(phase)) {
+                TaskMonitorChecks.run(this);
+            } else if("pdf".equals(phase)) {
+                PdfReportChecks.run(this);
+            } else if("complete".equals(phase)) {
+                CompleteFeatureChecks.run(this);
+            } else if("samples".equals(phase)) {
+                AiEngine engine=new AiEngine(getTargetContext(),new LabConfig());
+                try {
+                    for(PublicSamples.Sample sample:PublicSamples.INSTANCE.getAll()) {
+                        CountDownLatch latch=new CountDownLatch(1);final Bundle[] returned={null};
+                        engine.importSample(sample.getId(),b -> {returned[0]=b;latch.countDown();return kotlin.Unit.INSTANCE;});
+                        check(latch.await(40,TimeUnit.SECONDS),"Sample import timeout");
+                        check("sample_imported".equals(returned[0].getString("event")),"Sample import: "+returned[0].getString("note"));
+                        FaceStore faces=new FaceStore(getTargetContext());
+                        check(faces.names().contains(sample.getName()),"Sample template missing");
+                        Bitmap thumb=PersonAvatar.INSTANCE.load(getTargetContext(),sample.getName());
+                        check(thumb!=null,"Sample avatar missing");thumb.recycle();
+                        Bitmap picture;
+                        try(java.io.InputStream in=getTargetContext().getAssets().open(sample.getAsset())) {picture=BitmapFactory.decodeStream(in);}
+                        ScrfdDetector detector=new ScrfdDetector(getTargetContext());
+                        java.util.List<com.faceoslab.app.ai.FaceBox> boxes;
+                        try { boxes=detector.detect(picture); } finally {detector.close();}
+                        check(boxes.size()==1,"Public sample is not a single detected face");
+                        Bitmap aligned=FaceAlign.INSTANCE.align(picture,boxes.get(0).getKps());picture.recycle();
+                        byte[] rgb=ImageOps.INSTANCE.bytes(aligned,false);aligned.recycle();
+                        EdgeFaceRecognizer recognizer=new EdgeFaceRecognizer(getTargetContext());
+                        float[] vector;
+                        try {vector=recognizer.embed(rgb);} finally {recognizer.close();}
+                        check(sample.getName().equals(faces.match(vector,.6f).getFirst()),"Imported public sample not self-matching");
+                    }
+                } finally { engine.close(); }
+            }
+            history.close();
+            answer.putString("stream","PASS: "+phase+" durable history/avatars or real public sample import and matching. No liveness accuracy claim.");
+            finish(Activity.RESULT_OK,answer);
+        } catch(Throwable e) { answer.putString("stream","FAIL: "+android.util.Log.getStackTraceString(e));finish(Activity.RESULT_CANCELED,answer); }
+    }
+}

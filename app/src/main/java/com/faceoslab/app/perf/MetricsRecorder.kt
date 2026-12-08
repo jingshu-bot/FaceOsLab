@@ -9,7 +9,14 @@ import java.util.ArrayDeque
 /** One bounded ring in main process. Export is called on a background executor. */
 class MetricsRecorder(private val config: LabConfig) {
     private val rows = ArrayDeque<Bundle>()
-    @Synchronized fun record(b: Bundle) { if(rows.size >= 20000) rows.removeFirst(); rows.addLast(Bundle(b)); Events.log(b) }
+    val monitor=TaskMonitor()
+    @Synchronized fun record(b: Bundle) {
+        if(rows.size >= 20000) rows.removeFirst(); rows.addLast(Bundle(b))
+        monitor.record(TaskMonitor.Event(b.getLong("epoch"),b.getLong("seq"),b.getString("event").orEmpty(),
+            b.getLong("t_ns"),b.getLong("frame_ns"),b.getInt("pid"),b.getInt("tid"),
+            if(b.getString("event")=="task_end") b.getString("note").orEmpty() else "",b.getLong("callback_ns")))
+        Events.log(b)
+    }
     @Synchronized fun summary(): String {
         val rowsNow = rows.toList()
         val completed = rowsNow.filter { it.getString("event") == "display" && it.containsKey("e2e_ms") }
@@ -36,7 +43,7 @@ class MetricsRecorder(private val config: LabConfig) {
     @Synchronized fun snapshot() = rows.map { Bundle(it) }
     fun export(context: Context): File {
         val file = File(context.getExternalFilesDir(null), "events_${System.currentTimeMillis()}.csv")
-        val keys = listOf("seq","epoch","event","decision","t_ns","pid","tid","frame_ns","sent_ns","recv_ns","callback_ns","start_ns","done_ns","stage_ms","e2e_ms","score","similarity","note")
+        val keys = listOf("seq","epoch","event","decision","round_id","recorded_at_ms","round_ms","passed","t_ns","pid","tid","frame_ns","sent_ns","recv_ns","callback_ns","start_ns","done_ns","stage_ms","e2e_ms","score","similarity","note")
         fun esc(v: Any?) = "\"" + (v?.toString() ?: "").replace("\"","\"\"") + "\""
         file.bufferedWriter().use { out ->
             out.appendLine("config," + keys.joinToString(","))

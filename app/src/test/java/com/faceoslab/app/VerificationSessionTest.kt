@@ -1,106 +1,109 @@
 package com.faceoslab.app
 
 import com.faceoslab.app.ui.VerificationSession
+import com.faceoslab.app.ui.VerificationSession.Outcome
 import org.junit.Assert.*
 import org.junit.Test
 
 class VerificationSessionTest {
-    private val a = floatArrayOf(1f, 0f)
-    private val b = floatArrayOf(0f, 1f)
-    private fun decide(s: VerificationSession, name: String, time: Long = 0L, v: FloatArray = a) =
-        s.accept(name, v, "result:$name", time, .6f)
+    private val a=floatArrayOf(1f,0f)
+    private val b=floatArrayOf(0f,1f)
+    private fun start()=VerificationSession().apply { rearm(0) }
+    private fun pass(s: VerificationSession,name: String="甲",time: Long=1) =
+        s.finish(name,a,"已通过",Outcome.PASSED,time)
+    private fun observe(s: VerificationSession,name: String,time: Long,v: FloatArray=a)=
+        s.observePerson(name,v,time,.6f)
 
-    @Test fun samePersonProducesOnlyOneDecision() {
-        val s = VerificationSession()
-        assertTrue(decide(s, "甲"))
-        repeat(20) { assertFalse(decide(s, "甲", (it + 1) * 1_000_000_000L)) }
-        assertEquals("甲", s.snapshot()!!.name)
+    @Test fun firstRoundHasExactlyOneOutcome() {
+        val s=start();assertTrue(pass(s));repeat(20) { assertFalse(pass(s)) }
+        assertEquals("甲",s.snapshot()!!.name)
     }
-    @Test fun differentPersonNeedsTwoConsecutiveObservations() {
-        val s = VerificationSession()
-        assertTrue(decide(s, "甲"))
-        assertFalse(decide(s, "乙", 1_000_000_000L))
-        assertTrue(decide(s, "乙", 2_000_000_000L))
-        assertFalse(decide(s, "乙", 3_000_000_000L))
-        assertFalse(decide(s, "甲", 4_000_000_000L))
-        assertTrue(decide(s, "甲", 5_000_000_000L))
+    @Test fun intermediateLiveFailuresDoNotEndRound() {
+        val s=start();repeat(20) { s.noteLiveFailure() }
+        assertNull(s.snapshot());assertTrue(pass(s))
+        assertEquals(Outcome.PASSED,s.snapshot()!!.outcome)
     }
-    @Test fun briefMisclassificationDoesNotCreateRecord() {
-        val s = VerificationSession()
-        decide(s, "甲")
-        assertFalse(decide(s, "乙", 1_000_000_000L))
-        assertFalse(decide(s, "甲", 2_000_000_000L))
-        assertFalse(decide(s, "乙", 3_000_000_000L))
+    @Test fun unknownIsFailureAndCannotBeOverwritten() {
+        val s=start()
+        assertTrue(s.finish("未知身份",a,"身份未确认",Outcome.UNKNOWN,1))
+        assertFalse(s.snapshot()!!.passed);assertFalse(pass(s))
+        assertFalse(s.shouldSubmit(2_000_000_000L))
     }
-    @Test fun lostFaceClearsCandidateButDoesNotForgetCompletedPerson() {
-        val s = VerificationSession()
-        decide(s, "甲")
-        decide(s, "乙", 1_000_000_000L)
-        s.clearCandidate()
-        assertFalse(decide(s, "乙", 2_000_000_000L))
-        assertFalse(decide(s, "甲", 3_000_000_000L))
+    @Test fun newPersonObservationOnlyRearmsAndDoesNotCreateSuccess() {
+        val s=start();pass(s)
+        assertFalse(observe(s,"乙",1_000_000_000L))
+        assertTrue(observe(s,"乙",2_000_000_000L))
+        assertEquals("甲",s.snapshot()!!.name)
+        s.rearm(3_000_000_000L)
+        assertNull(s.snapshot());assertTrue(pass(s,"乙",4_000_000_000L))
     }
-    @Test fun staleCandidateCannotTriggerChange() {
-        val s = VerificationSession()
-        decide(s, "甲")
-        assertFalse(decide(s, "乙", 1_000_000_000L))
-        assertFalse(decide(s, "乙", 5_000_000_000L))
-        assertTrue(decide(s, "乙", 6_000_000_000L))
+    @Test fun samePersonNeverTriggersNewRound() {
+        val s=start();pass(s)
+        repeat(20) { assertFalse(observe(s,"甲",(it+1)*1_000_000_000L)) }
     }
-    @Test fun manualRearmAllowsSamePersonAgain() {
-        val s = VerificationSession()
-        decide(s, "甲")
-        s.rearm()
-        assertNull(s.snapshot())
-        assertTrue(decide(s, "甲", 1_000_000_000L))
+    @Test fun briefMisclassificationClearsCandidate() {
+        val s=start();pass(s)
+        assertFalse(observe(s,"乙",1_000_000_000L))
+        assertFalse(observe(s,"甲",2_000_000_000L))
+        assertFalse(observe(s,"乙",3_000_000_000L))
     }
-    @Test fun monitoringIsThrottledAfterCompletionOnly() {
-        val s = VerificationSession()
-        assertTrue(s.shouldSubmit(0)); assertTrue(s.shouldSubmit(1))
-        decide(s, "甲", 100)
-        assertFalse(s.shouldSubmit(100_000_000))
-        assertTrue(s.shouldSubmit(900_000_100))
-        assertFalse(s.shouldSubmit(900_000_101))
-        assertTrue(s.shouldSubmit(1_800_000_100))
+    @Test fun lostFaceAndExpiredCandidateNeedNewConfirmations() {
+        val s=start();pass(s)
+        observe(s,"乙",1_000_000_000L);s.clearCandidate()
+        assertFalse(observe(s,"乙",2_000_000_000L))
+        assertFalse(observe(s,"乙",6_000_000_000L))
+        assertTrue(observe(s,"乙",7_000_000_000L))
     }
-    @Test fun restoringCompletedStatePreservesDeduplication() {
-        val s = VerificationSession(); decide(s, "甲")
-        val restored = VerificationSession(); restored.restore(s.snapshot())
-        assertFalse(decide(restored, "甲", 1_000_000_000L))
-        assertEquals("result:甲", restored.snapshot()!!.message)
-        assertFalse(decide(restored, "乙", 2_000_000_000L))
-        assertTrue(decide(restored, "乙", 3_000_000_000L))
+    @Test fun manualRetryAllowsSamePersonExactlyOnce() {
+        val s=start();pass(s);s.rearm(2)
+        assertTrue(pass(s,time=3));assertFalse(pass(s,time=4))
     }
-    @Test fun unknownPeopleAreComparedByFeatures() {
-        val s = VerificationSession()
-        assertTrue(decide(s, "未知身份", 0, a))
-        assertFalse(decide(s, "未知身份", 1_000_000_000L, a))
-        assertFalse(decide(s, "未知身份", 2_000_000_000L, b))
-        assertTrue(decide(s, "未知身份", 3_000_000_000L, b))
-        assertFalse(decide(s, "未知身份", 4_000_000_000L, b))
+    @Test fun timeoutIsOneTerminalOutcome() {
+        val s=start()
+        assertNull(s.timeoutOutcome(11_999_999_999L))
+        assertEquals(Outcome.TIMEOUT,s.timeoutOutcome(12_000_000_000L))
+        assertTrue(s.finish("未确认",null,"超时",Outcome.TIMEOUT,12_000_000_000L))
+        assertNull(s.timeoutOutcome(20_000_000_000L));assertFalse(pass(s))
     }
-    @Test fun failuresAreNotRepeatedAndDoNotOverwriteCompletedIdentity() {
-        val s = VerificationSession()
-        assertTrue(s.recordFailure()); assertFalse(s.recordFailure())
-        assertTrue(decide(s, "甲"))
-        assertFalse(s.recordFailure())
-        s.rearm()
-        assertTrue(s.recordFailure())
+    @Test fun timeoutAfterLivenessFailureHasSpecificReason() {
+        val s=start();s.noteLiveFailure()
+        assertEquals(Outcome.LIVE_FAILED,s.timeoutOutcome(12_000_000_000L))
     }
-    @Test fun snapshotsDoNotExposeInternalFeatureArray() {
-        val s = VerificationSession()
-        val input = a.copyOf()
-        assertTrue(decide(s, "未知身份", 0, input))
-        input[0] = 0f
-        val snapshot = s.snapshot()!!; snapshot.embedding!![0] = 0f
-        assertFalse(decide(s, "未知身份", 1_000_000_000L, a))
+    @Test fun canceledRoundHasNoResultAndNoDeadline() {
+        val s=start();s.cancel()
+        assertFalse(pass(s));assertNull(s.snapshot())
+        assertNull(s.timeoutOutcome(20_000_000_000L));assertFalse(s.shouldSubmit(100))
     }
-    @Test fun alternatingCandidatesAndBlankNamesDoNotCommit() {
-        val s = VerificationSession()
-        assertFalse(decide(s, ""))
-        decide(s, "甲")
-        assertFalse(decide(s, "乙", 1_000_000_000L))
-        assertFalse(decide(s, "丙", 2_000_000_000L))
-        assertFalse(decide(s, "乙", 3_000_000_000L))
+    @Test fun failedRoundsDoNotMonitorOrAutomaticallyRetry() {
+        for(outcome in listOf(Outcome.UNKNOWN,Outcome.LIVE_FAILED,Outcome.TIMEOUT)) {
+            val s=start();s.finish("未确认",null,"未通过",outcome,1)
+            assertFalse(observe(s,"乙",1_000_000_000L))
+            assertFalse(observe(s,"乙",2_000_000_000L))
+            assertFalse(s.shouldSubmit(3_000_000_000L))
+        }
+    }
+    @Test fun monitorIsThrottledAndNormalRoundIsNot() {
+        val s=start();assertTrue(s.shouldSubmit(0));assertTrue(s.shouldSubmit(1))
+        pass(s,time=100)
+        assertFalse(s.shouldSubmit(100_000_000L))
+        assertTrue(s.shouldSubmit(900_000_100L));assertFalse(s.shouldSubmit(900_000_101L))
+    }
+    @Test fun restoredOutcomeKeepsItsMeaning() {
+        val s=start();s.finish("未知身份",a,"身份未确认",Outcome.UNKNOWN,1)
+        val restored=VerificationSession();restored.restore(s.snapshot())
+        assertEquals(Outcome.UNKNOWN,restored.snapshot()!!.outcome)
+        assertFalse(restored.snapshot()!!.passed);assertFalse(restored.shouldSubmit(999))
+    }
+    @Test fun returnedFeaturesCannotMutateSession() {
+        val s=start();val input=a.copyOf()
+        s.finish("甲",input,"已通过",Outcome.PASSED,1)
+        input[0]=0f;s.snapshot()!!.embedding!![0]=0f
+        assertEquals(1f,s.snapshot()!!.embedding!![0],0f)
+    }
+    @Test fun unknownCandidatesAreNotAllTreatedAsOnePerson() {
+        val s=start();pass(s)
+        assertFalse(observe(s,"未知身份",1_000_000_000L,a))
+        assertFalse(observe(s,"未知身份",2_000_000_000L,b))
+        assertTrue(observe(s,"未知身份",3_000_000_000L,b))
     }
 }

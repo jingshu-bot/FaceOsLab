@@ -10,13 +10,14 @@ import com.faceoslab.app.perf.Events
 import com.faceoslab.app.sched.StageExecutor
 import java.util.concurrent.atomic.*
 
-data class DetectionFrame(val seq: Long,val width: Int,val height: Int,val faces: List<FaceBox>,val ms: Double)
+data class DetectionFrame(val seq: Long,val width: Int,val height: Int,val faces: List<FaceBox>,val ms: Double,
+    val quality: QualityRules.Report?=null)
 
 /** Camera callback copies its crop then closes ImageProxy exactly once before the model starts. */
 class FrameProducer(private val context: Context, private val config: LabConfig, private val epoch: Long,
     private val submit: (Bundle)->Boolean, private val onFrame: (DetectionFrame)->Unit,
     private val event: (Bundle)->Unit, private val takeEnroll: ()->String,
-    private val restoreEnroll: (String)->Unit) : AutoCloseable {
+    private val restoreEnroll: (String)->Unit,private val guidedStep: ()->Int = { -1 }) : AutoCloseable {
     private val pool=StageExecutor("oslab-det",config.detectThreads,config.capacity)
     private val open=AtomicBoolean(true)
     private val sequence=AtomicLong()
@@ -44,7 +45,7 @@ class FrameProducer(private val context: Context, private val config: LabConfig,
             if(cropped!==upright) cropped.recycle()
             owned=upright
             event(Events.make(seq,epoch,"detect_post").apply { putLong("frame_ns",now) })
-            val accepted=pool.submit {
+            val accepted=pool.submit({ state -> event(Events.make(seq,epoch,"detect_$state").apply { putLong("frame_ns",now) }) }) {
                 try {
                     if(!open.get()) return@submit
                     val start=Events.now();event(Events.make(seq,epoch,"detect_start").apply { putLong("frame_ns",now) })
@@ -52,12 +53,21 @@ class FrameProducer(private val context: Context, private val config: LabConfig,
                     val end=Events.now()
                     if(!open.get()) return@submit
                     event(Events.make(seq,epoch,"detect_end").apply { putLong("frame_ns",now);putLong("start_ns",start);putLong("done_ns",end);putDouble("stage_ms",(end-start)/1e6) })
-                    onFrame(DetectionFrame(seq,upright.width,upright.height,boxes,(end-start)/1e6))
-                    if(boxes.size!=1) return@submit
+                    val step=guidedStep()
+                    val quality=FaceQuality.assess(upright,boxes,step)
+                    onFrame(DetectionFrame(seq,upright.width,upright.height,boxes,(end-start)/1e6,quality))
+                    if(boxes.size!=1) {
+                        event(Events.make(seq,epoch,"task_end",if(boxes.isEmpty()) "无人脸 · 仅检测" else "多人入镜 · 仅检测"))
+                        return@submit
+                    }
+                    if(!quality.accepted) {
+                        event(Events.make(seq,epoch,"task_end",quality.hint+" · 等待合格画面"));return@submit
+                    }
                     val live=ImageOps.liveCrop(upright,boxes[0]);val aligned=FaceAlign.align(upright,boxes[0].kps)
                     val req=try { Bundle().apply {
                         putLong("seq",seq);putLong("epoch",epoch);putLong("frame_ns",now)
                         putLong("deadline_ns",now+1500000000L)
+                        putFloat("yaw",quality.yaw);putInt("enroll_step",step);putBoolean("quality_passed",true)
                         putByteArray("crop80",ImageOps.bytes(live,true));putByteArray("crop112",ImageOps.bytes(aligned,false))
                     } } finally { live.recycle();aligned.recycle() }
                     val name=takeEnroll();req.putString("enroll",name)

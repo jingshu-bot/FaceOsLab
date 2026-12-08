@@ -1,0 +1,26 @@
+[
+  {
+    "id": "astronaut",
+    "person": "Eileen Collins",
+    "creator": "NASA",
+    "license": "Public domain; scikit-image documentation explicitly states no known copyright restrictions and public domain.",
+    "source": "https://flic.kr/p/r9qvLn",
+    "upstream": "https://github.com/scikit-image/scikit-image/blob/v0.19.3/skimage/data/_fetchers.py#L405",
+    "image_url": "https://raw.githubusercontent.com/scikit-image/scikit-image/v0.19.3/skimage/data/astronaut.png",
+    "asset": "astronaut.jpg",
+    "changes": "Converted PNG to JPEG; no liveness claim.",
+    "sha256": "370adb9cb9dd03ca911ea316fb227495e01095398bc1f71188a3995209b9c81a"
+  },
+  {
+    "id": "hopper",
+    "person": "Grace Hopper",
+    "creator": "James S. Davis / U.S. Navy, NH 96919-KN (1984-01-20)",
+    "license": "Public domain (official U.S. Navy portrait).",
+    "source": "https://commons.wikimedia.org/wiki/File:Grace_Hopper.jpg",
+    "upstream": "https://github.com/matplotlib/matplotlib/tree/main/lib/matplotlib/mpl-data/sample_data",
+    "image_url": "https://raw.githubusercontent.com/matplotlib/matplotlib/main/lib/matplotlib/mpl-data/sample_data/grace_hopper.jpg",
+    "asset": "grace_hopper.jpg",
+    "changes": "JPEG recompression; no liveness claim.",
+    "sha256": "fd98d05804ffd9649c781c74200786e5563420084714032cb3ebd33d137ea96b"
+  }
+]
