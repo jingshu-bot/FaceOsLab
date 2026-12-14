@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:layout_marginBottom="12dp"
+    android:padding="12dp" android:background="@drawable/fol_glass_card">
+    <Button android:id="@+id/verification_mode" style="@style/GlassSecondaryButton"
+        android:layout_width="match_parent" android:text="单次核验（默认） ▾" />
+    <TextView android:id="@+id/verification_mode_hint"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:textSize="12sp" android:textColor="@color/fol_secondary"
+        android:text="每次点击核验一轮，结果保存后停止。主动停止不生成记录。" />
+</LinearLayout>

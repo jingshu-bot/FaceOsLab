@@ -7,6 +7,7 @@ class VerificationSession(
     private val monitorIntervalNs: Long = 900_000_000L,
     private val timeoutNs: Long = 12_000_000_000L
 ) {
+    enum class Mode { SINGLE, CONTINUOUS }
     enum class Outcome { PASSED, UNKNOWN, LIVE_FAILED, TIMEOUT }
     data class Completed(val name: String, val embedding: FloatArray?, val message: String,
                          val outcome: Outcome = Outcome.PASSED) {
@@ -19,7 +20,14 @@ class VerificationSession(
     private var candidateAt = 0L
     private var lastProbe: Long? = null
     private var sawLiveFailure = false
+    private var sawLivePass = false
     private var startedAt: Long? = null
+    var mode = Mode.SINGLE; private set
+
+    @Synchronized fun selectMode(value: Mode) {
+        check(startedAt==null || completed!=null) { "请先结束当前核验再切换模式" }
+        mode=value;lastProbe=null;clearCandidate()
+    }
 
     @Synchronized fun snapshot(): Completed? = completed?.let { it.copy(embedding = it.embedding?.copyOf()) }
 
@@ -28,6 +36,7 @@ class VerificationSession(
         startedAt = null
         lastProbe = null
         sawLiveFailure = false
+        sawLivePass = false
         clearCandidate()
     }
 
@@ -47,11 +56,15 @@ class VerificationSession(
     @Synchronized fun timeoutOutcome(nowNs: Long): Outcome? {
         val start = startedAt ?: return null
         if (completed != null || nowNs - start < timeoutNs) return null
-        return if (sawLiveFailure) Outcome.LIVE_FAILED else Outcome.TIMEOUT
+        return if (sawLiveFailure && !sawLivePass) Outcome.LIVE_FAILED else Outcome.TIMEOUT
     }
 
     @Synchronized fun noteLiveFailure() {
         if (completed == null && startedAt != null) sawLiveFailure = true
+    }
+
+    @Synchronized fun noteLivePass() {
+        if(completed==null && startedAt!=null) sawLivePass=true
     }
 
     @Synchronized fun finish(name: String, embedding: FloatArray?, message: String,
@@ -65,7 +78,7 @@ class VerificationSession(
 
     @Synchronized fun shouldSubmit(nowNs: Long): Boolean {
         val previous = completed ?: return startedAt != null
-        if (!previous.passed) return false
+        if (!previous.passed || mode!=Mode.CONTINUOUS) return false
         val probe = lastProbe
         if (probe != null && nowNs - probe < monitorIntervalNs) return false
         lastProbe = nowNs
@@ -82,7 +95,7 @@ class VerificationSession(
     @Synchronized fun observePerson(name: String, embedding: FloatArray?, nowNs: Long,
                                     threshold: Float): Boolean {
         val previous = completed ?: return false
-        if (!previous.passed || name.isBlank()) return false
+        if (!previous.passed || mode!=Mode.CONTINUOUS || name.isBlank()) return false
         if (same(previous.name, previous.embedding, name, embedding, threshold)) {
             clearCandidate()
             return false

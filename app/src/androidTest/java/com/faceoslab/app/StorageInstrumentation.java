@@ -59,6 +59,10 @@ public class StorageInstrumentation extends Instrumentation {
                 TaskMonitorChecks.run(this);
             } else if("pdf".equals(phase)) {
                 PdfReportChecks.run(this);
+            } else if("public_pad".equals(phase)) {
+                PublicPadChecks.run(this);
+            } else if("public_benchmark".equals(phase)) {
+                PublicBenchmarkChecks.run(this);
             } else if("complete".equals(phase)) {
                 CompleteFeatureChecks.run(this);
             } else if("samples".equals(phase)) {
