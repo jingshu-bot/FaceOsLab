@@ -9,6 +9,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import com.faceoslab.app.BuildConfig
 import com.faceoslab.app.data.PersonAvatar
+import com.faceoslab.app.equipment.Booking
 import com.faceoslab.app.perf.TaskArchive
 import com.faceoslab.app.perf.TaskTiming
 import org.json.JSONObject
@@ -159,6 +160,23 @@ class ReportWriter(private val context: Context,private val title: String,privat
                 paragraph("保存时的观察快照；没有结束事件不表示模型已取消。灰色/衔接区间不推断为模型计算。",8f,muted)
             }
         }
+    }
+    fun equipment(b: Booking, record: Bundle) {
+        require(record.getBoolean("passed") && record.getString("decision")=="passed" &&
+            record.getString("note")==b.name && record.getString("record_id")==b.verification)
+        newPage()
+        paragraph(scope,11f,muted)
+        section(b.station.code+"  ·  "+b.station.title+"    /    "+b.state)
+        val widths=listOf(145f,382f)
+        tableRow(listOf("预约编号","S-"+b.id),widths)
+        tableRow(listOf("预约时段",date(b.start)+" 至 "+date(b.end)),widths)
+        tableRow(listOf("上机与归还",date(b.entered)+" 至 "+date(b.returned)),widths)
+        tableRow(listOf("预约开始至上机",Booking.duration(b.entered-b.start)),widths)
+        tableRow(listOf("实际占用时长",Booking.duration(b.returned-b.entered)),widths)
+        section("上机核验")
+        resultCard(record,true)
+        if(options.avatars) paragraph("头像取自导出时的同名录入资料。",9f,muted)
+        recordDetails(record,1)
     }
     fun experiments(runs: List<JSONObject>) {
         require(runs.isNotEmpty()) {"没有可导出的实验"}

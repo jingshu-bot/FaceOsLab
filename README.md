@@ -6,6 +6,8 @@
 
 ## 最新界面
 
+v1.2.0 首页新增「光栈 · 共享设备预约与上机」。选择三维扫描仪、3D 打印机或数字显微镜，用预约与本次刷脸结果共同决定能否上机。支持排队、培训资格、设备检修、提前或到期归还、点云交互及使用单 PDF。设备和培训均为本机模拟。单人演示及调度实验见 [光栈操作说明](docs/EQUIPMENT.md)。
+
 v1.1.3 收敛核验主流程：默认单次核验，本轮通过、未通过或超时后停止采集，再次点击才开始下一轮；主动停止不记失败。连续换人模式保留为核验页上的主动选择，只有通过后才继续等待换人。录入、记录与系统实验的职责见 [项目主流程](docs/WORKFLOW.md)。
 
 v1.1.2 新增核验汇总、单次核验详情、选定实验组三类 PDF 报告。支持日期/结果/姓名筛选、录入头像、完整核验时间、匹配身份、统计图表及可选任务时间线，生成 A4 分页预览后保存或分享。原有 CSV 保留。入口与数据口径见 [PDF 报告使用说明](docs/PDF_REPORTS.md)。
@@ -40,7 +42,7 @@ v1.1.1 将实验中心更新为实验工作台和独立对照结果页，使用�
 [GitHub Release 下载新版 APK](https://github.com/jingshu-bot/FaceOsLab/releases/latest)。安装包包含运行所需模型，可直接安装到 Android 手机上。
 
 
-随包 `prebuilt/FaceOsLab-debug.apk` 是本次构建的调试安装包。可复制到Android手机后安装，或在连接USB调试后运行 `adb install -r prebuilt/FaceOsLab-debug.apk`。后续开发仍需按下一节打开完整工程。安装若提示同包名签名不一致，需要先导出已保存的数据，再卸载旧版后安装；不同电脑会生成不同的debug签名。
+本地 `prebuilt/FaceOsLab-debug.apk` 保留为旧版 v1.1.3。新版请使用下方构建得到的 `app/build/outputs/apk/debug/app-debug.apk`，或本地已归档的 `output/ui/stations/FaceOsLab-v1.2.0-debug.apk`。连接 USB 调试后运行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。保留数据请使用同签名覆盖安装，卸载或清除数据会删除人员、核验历史和预约。
 
 ## 1 Windows 打开与运行
 

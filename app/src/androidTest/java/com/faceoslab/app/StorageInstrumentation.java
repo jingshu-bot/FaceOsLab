@@ -32,6 +32,12 @@ public class StorageInstrumentation extends Instrumentation {
     @Override public void onStart() {
         Bundle answer=new Bundle();
         try {
+            if("equipment".equals(phase)) {
+                EquipmentChecks.INSTANCE.run(getTargetContext());
+                answer.putString("stream","PASS: equipment reservations, eligibility, concurrent claims, restart, expiry and PDF");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
             VerificationHistory history=new VerificationHistory(getTargetContext());
             if("seed".equals(phase)) {
                 long before=history.count();

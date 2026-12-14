@@ -24,6 +24,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.faceoslab.app.R
 import com.faceoslab.app.data.VerificationHistory
+import com.faceoslab.app.equipment.EquipmentStore
 import com.faceoslab.app.experiment.ExperimentStore
 import java.io.File
 import java.time.LocalDate
@@ -91,9 +92,11 @@ class ReportActivity: ComponentActivity() {
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) {view,insets -> val sys=insets.getInsets(WindowInsetsCompat.Type.systemBars());view.setPadding(sys.left,sys.top,sys.right,sys.bottom);insets}
         content.addView(button("‹ 返回") {finish()},LinearLayout.LayoutParams(dp(82),-2))
-        content.addView(label(if(kind=="experiment") "导出实验报告" else if(singleId!=null) "单次核验详情单" else "导出核验报告",23f));gap(6)
+        content.addView(label(if(kind=="equipment") "设备使用单" else if(kind=="experiment") "导出实验报告" else if(singleId!=null) "单次核验详情单" else "导出核验报告",23f));gap(6)
         content.addView(label("选择内容 → 生成 A4 预览 → 保存或分享",12f));gap()
-        if(kind=="experiment") {
+        if(kind=="equipment") {
+            content.addView(label("本机模拟设备 · 预约、核验、使用时段与归还结果",12f))
+        } else if(kind=="experiment") {
             content.addView(label("只导出选定实验轮次，使用同一批已保存的数据。不会包含其他组或未完成轮次。",12f))
         } else if(singleId==null) {
             content.addView(label("统计范围（北京时间，包含起止日期）",14f))
@@ -120,6 +123,7 @@ class ReportActivity: ComponentActivity() {
         details=option(if(kind=="experiment")"附逐图结果" else "附核验明细",R.id.report_details,true)
         timelines=option("附任务时间线",R.id.report_timelines,false).apply {visibility=if(kind=="experiment")View.GONE else View.VISIBLE}
         avatars=option("显示录入头像",R.id.report_avatars,kind!="experiment").apply {visibility=if(kind=="experiment")View.GONE else View.VISIBLE}
+        if(kind=="equipment") listOf(charts,details).forEach { it.visibility=View.GONE }
         if(kind!="experiment")content.addView(label("核验明细包含姓名、完整时间和结果。头像取导出时可用的录入资料，不是本次抓拍；身份未确认时使用默认图标。",11f))
         gap();generate=button("生成报告预览",R.id.report_generate,true) {build()};content.addView(generate,LinearLayout.LayoutParams(-1,-2))
         note=label("尚未生成报告。所有内容来自本机实际记录。",12f).apply {id=R.id.report_note};gap(8);content.addView(note)
@@ -177,7 +181,19 @@ class ReportActivity: ComponentActivity() {
         val request=++token;busy(true);note.text="正在读取完整数据并生成 PDF……";file=null
         io.execute {
             val result=runCatching {
-                if(experiment) {
+                if(kind=="equipment") {
+                    val (booking,includeAvatar)=EquipmentStore(applicationContext).use {
+                        val b=it.receipt(intent.getLongExtra("booking",-1))
+                        b to (options.avatars && it.roster()[b.name]==b.owner)
+                    }
+                    val row=VerificationHistory(applicationContext).use {
+                        it.reportRows(0,Long.MAX_VALUE,"pass","",requireNotNull(booking.verification)).single()
+                    }
+                    ReportWriter(applicationContext,"共享设备使用单","光栈 · 本机模拟设备",options.copy(avatars=includeAvatar)).use {
+                        it.equipment(booking,row)
+                        it.save()
+                    }
+                } else if(experiment) {
                     require(ids.isNotEmpty()) {"请从具体实验组进入 PDF 导出"}
                     val runs=ExperimentStore(applicationContext).all().filter {it.optString("id") in ids}
                     require(runs.size==ids.size) {"部分实验记录已不可用，请重新选择"}
@@ -252,6 +268,9 @@ class ReportActivity: ComponentActivity() {
         io.execute {renderer?.close();renderFile?.close();renderer=null;renderFile=null};io.shutdown();super.onDestroy()
     }
     companion object {
+        fun equipment(context: Context,id: Long) {
+            context.startActivity(Intent(context,ReportActivity::class.java).putExtra("kind","equipment").putExtra("booking",id))
+        }
         fun history(context: Context,filter: String="all",keyword: String="") {context.startActivity(Intent(context,ReportActivity::class.java).putExtra("kind","history").putExtra("filter",filter).putExtra("keyword",keyword))}
         fun single(context: Context,id: String) {context.startActivity(Intent(context,ReportActivity::class.java).putExtra("kind","history").putExtra("record_id",id))}
         fun experiments(context: Context,ids: List<String>) {context.startActivity(Intent(context,ReportActivity::class.java).putExtra("kind","experiment").putStringArrayListExtra("experiment_ids",ArrayList(ids)))}

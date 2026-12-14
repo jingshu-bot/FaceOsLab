@@ -33,6 +33,7 @@ class GlassUiController(
     private val onExportReport: (String,String)->Unit = {_,_->}
 ) {
     private val pages = mapOf(
+        "equipment" to R.id.equipmentPage,
         "home" to R.id.homePage, "verify" to R.id.verifyPage,
         "records" to R.id.recordsPage, "system" to R.id.systemPage, "people" to R.id.peoplePage,
         "tasks" to R.id.tasksPage,"task_detail" to R.id.taskDetailPage,"experiments" to R.id.experimentsPage
@@ -111,7 +112,7 @@ class GlassUiController(
                 ViewGroup.FOCUS_AFTER_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         // Keep TextureView attached so CameraX can create its surface before the verify page opens.
-        nav.forEach { (key,id) -> view<Button>(id).isSelected = key == target || (target == "people" && key == "home") ||
+        nav.forEach { (key,id) -> view<Button>(id).isSelected = key == target || (target in setOf("people","equipment") && key == "home") ||
             (key=="system" && target in setOf("tasks","task_detail","experiments")) }
         val previousPage=currentPage
         currentPage = target
