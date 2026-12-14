@@ -95,7 +95,7 @@ class ReportActivity: ComponentActivity() {
         content.addView(label(if(kind=="equipment") "设备使用单" else if(kind=="experiment") "导出实验报告" else if(singleId!=null) "单次核验详情单" else "导出核验报告",23f));gap(6)
         content.addView(label("选择内容 → 生成 A4 预览 → 保存或分享",12f));gap()
         if(kind=="equipment") {
-            content.addView(label("本机模拟设备 · 预约、核验、使用时段与归还结果",12f))
+            content.addView(label("本机模拟设备 · 申请、核验、使用时段与归还结果",12f))
         } else if(kind=="experiment") {
             content.addView(label("只导出选定实验轮次，使用同一批已保存的数据。不会包含其他组或未完成轮次。",12f))
         } else if(singleId==null) {

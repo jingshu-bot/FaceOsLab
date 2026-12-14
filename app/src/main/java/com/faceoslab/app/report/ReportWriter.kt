@@ -104,7 +104,12 @@ class ReportWriter(private val context: Context,private val title: String,privat
         val success=r.getBoolean("passed") && r.getString("decision")=="passed"
         val name=if(success)r.getString("note").orEmpty().ifBlank {"姓名未记录"} else "身份未确认"
         val d=details(r);val width=if(options.avatars) 420f else 499f;val x=if(options.avatars) 128f else 47f
-        val lines= mutableListOf(name,result(r),"核验时间  "+date(r.getLong("recorded_at_ms")),"整轮耗时 "+metric(r,"round_ms"," ms")+" · 一致帧 "+(if(d.has("valid_frames")) "${d.optInt("valid_frames")}/3" else "未记录"))
+        val use=when(r.getString("purpose")) {
+            "equipment" -> "设备上机 · 申请 A-"+r.getLong("booking_id")
+            "standalone" -> "独立身份核验"
+            else -> "用途未记录"
+        }
+        val lines= mutableListOf(name,result(r),"核验时间  "+date(r.getLong("recorded_at_ms")),"用途  "+use,"整轮耗时 "+metric(r,"round_ms"," ms")+" · 一致帧 "+(if(d.has("valid_frames")) "${d.optInt("valid_frames")}/3" else "未记录"))
         val heights=lines.mapIndexed {i,s ->layout(s,if(i==0)if(large)18f else 12f else 9f,ink,i==0,width).height}
         val h=maxOf(if(options.avatars) 104f else 86f,heights.sum()+40f)
         ensure(h+12);rect(34f,y,527f,h,if(success)Color.rgb(243,250,246) else light,12f)
@@ -168,10 +173,10 @@ class ReportWriter(private val context: Context,private val title: String,privat
         paragraph(scope,11f,muted)
         section(b.station.code+"  ·  "+b.station.title+"    /    "+b.state)
         val widths=listOf(145f,382f)
-        tableRow(listOf("预约编号","S-"+b.id),widths)
-        tableRow(listOf("预约时段",date(b.start)+" 至 "+date(b.end)),widths)
+        tableRow(listOf("申请编号","A-"+b.id),widths)
+        tableRow(listOf("申请时段",date(b.start)+" 至 "+date(b.end)),widths)
         tableRow(listOf("上机与归还",date(b.entered)+" 至 "+date(b.returned)),widths)
-        tableRow(listOf("预约开始至上机",Booking.duration(b.entered-b.start)),widths)
+        tableRow(listOf("时段开始至上机",Booking.duration(b.entered-b.start)),widths)
         tableRow(listOf("实际占用时长",Booking.duration(b.returned-b.entered)),widths)
         section("上机核验")
         resultCard(record,true)

@@ -2,8 +2,7 @@ package com.faceoslab.app.equipment
 
 import android.app.AlertDialog
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -11,272 +10,434 @@ import android.view.View
 import android.widget.*
 import androidx.activity.ComponentActivity
 import com.faceoslab.app.R
+import com.faceoslab.app.data.PersonAvatar
 import com.faceoslab.app.report.ReportActivity
+import com.faceoslab.app.report.ReportWriter
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 
+/** Business pages share one host, and retain the originating list when opening an application. */
 class EquipmentController(
     private val activity: ComponentActivity,
     private val disk: ExecutorService,
-    initial: Station,
+    saved: Bundle?,
     private val navigate: (String)->Unit,
-    private val verify: (Booking)->Unit
+    private val verify: (Booking)->Unit,
+    private val recordDetail: (String)->Unit
 ) {
     private val main=Handler(Looper.getMainLooper())
     private val store=EquipmentStore(activity)
     private val page=activity.findViewById<ScrollView>(R.id.equipmentPage)
     private val content=page.getChildAt(0) as LinearLayout
+    private val recordBox=activity.findViewById<LinearLayout>(R.id.equipment_records)
     private val ink=0xff192e50.toInt()
-    private val muted=0xff5c6d85.toInt()
-    private val blue=0xff325cec.toInt()
+    private val muted=0xff677a94.toInt()
+    private val blue=0xff335fe5.toInt()
     private val green=0xff087c6d.toInt()
     private val amber=0xffa95818.toInt()
     private val stage=StationView(activity)
-    private val tabs=row()
-    private val banner=text("正在读取预约…",13)
-    private val list=column()
     private var busy=false
     private var closed=false
+    private var pending=false
+    private var version=0L
+    private var resetScroll=false
+    private val buttons=mutableListOf<Button>()
+    private var notice: TextView?=null
+    private var message=""
+    private var boards=emptyMap<Station,Board>()
+    private var rows=emptyList<Booking>()
+    private var selected: Booking?=null
     private var deadline=Long.MAX_VALUE
-    var station=initial
+    private var screen=saved?.getString("equipment_screen") ?: "overview"
+    private var selectedId=saved?.getLong("equipment_id",-1) ?: -1
+    private var origin=saved?.getString("equipment_origin") ?: "equipment"
+    private var outcome=saved?.getBundle("equipment_outcome")
+    private var recordCategory="applications"
+    private var recordQuery=""
+    var station=Station.entries.firstOrNull {it.name==saved?.getString("station")} ?: Station.SCAN
         private set
-
-    init {
-        val header=row()
-        header.addView(text("光栈  /  共享设备",21,ink,true),weight())
-        header.addView(button("调度实验") { comparison() })
-        content.addView(header)
-        content.addView(text("本机课程演示 · 设备为模拟，刷脸调用相机",12,muted))
-        content.space(12)
-        content.addView(tabs)
-        content.space(10)
-        content.addView(stage,LinearLayout.LayoutParams(-1,dp(218)))
-        content.space(12)
-        content.addView(banner)
-        content.space(8)
-        content.addView(list)
-        showTabs()
-    }
 
     private fun dp(n: Int)=(n*activity.resources.displayMetrics.density).toInt()
     private fun weight(w: Float=1f)=LinearLayout.LayoutParams(0,-2,w)
-    private fun column()=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL }
-    private fun row()=LinearLayout(activity).apply { gravity=Gravity.CENTER_VERTICAL }
-    private fun LinearLayout.space(n: Int) {
-        addView(Space(activity),LinearLayout.LayoutParams(dp(n),dp(n)))
+    private fun column()=LinearLayout(activity).apply {orientation=LinearLayout.VERTICAL}
+    private fun row()=LinearLayout(activity).apply {gravity=Gravity.CENTER_VERTICAL}
+    private fun LinearLayout.space(n: Int=12) {addView(Space(activity),LinearLayout.LayoutParams(dp(n),dp(n)))}
+    private fun text(value: String,size: Int=14,color: Int=ink,bold: Boolean=false)=TextView(activity).apply {
+        text=value;textSize=size.toFloat();setTextColor(color)
+        if(bold)setTypeface(typeface,1)
     }
-    private fun text(value: String, size: Int=14, color: Int=ink, bold: Boolean=false)=TextView(activity).apply {
-        text=value
-        textSize=size.toFloat()
-        setTextColor(color)
-        if(bold) typeface=Typeface.DEFAULT_BOLD
+    private fun button(title: String,primary: Boolean=false,click: ()->Unit)=Button(activity,null,0,
+        if(primary)R.style.GlassButton else R.style.GlassSecondaryButton).apply {
+        text=title;textSize=14f;isAllCaps=false;minWidth=0
+        setPadding(dp(12),dp(10),dp(12),dp(10))
+        setTextColor(if(primary)Color.WHITE else blue)
+        isEnabled=!busy
+        setOnClickListener {if(!busy)click()}
+        buttons.add(this)
     }
-    private fun button(title: String,primary: Boolean=false, click: ()->Unit)=Button(activity,null,0,
-        if(primary) R.style.GlassButton else R.style.GlassSecondaryButton).apply {
-        text=title
-        textSize=13f
-        isAllCaps=false
-        minWidth=0
-        setPadding(dp(7),dp(8),dp(7),dp(8))
-        if(primary) {
-            background=GradientDrawable().apply { setColor(blue);cornerRadius=dp(13).toFloat() }
-            setTextColor(Color.WHITE)
-        } else setTextColor(blue)
-        setOnClickListener { if(!busy) click() }
+    private fun LinearLayout.action(title: String,primary: Boolean=false,click: ()->Unit) {
+        space(10);addView(button(title,primary,click),LinearLayout.LayoutParams(-1,-2))
     }
-    private fun card()=column().apply {
-        setPadding(dp(15),dp(14),dp(15),dp(14))
-        setBackgroundResource(R.drawable.fol_glass_card)
-        list.addView(this,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) })
+    private fun block(parent: LinearLayout=content)=column().apply {
+        setPadding(dp(16),dp(16),dp(16),dp(16));setBackgroundResource(R.drawable.fol_glass_card)
+        parent.addView(this,LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(12)})
     }
-    private fun showTabs() {
-        tabs.removeAllViews()
-        for(s in Station.entries) {
-            if(tabs.childCount>0) tabs.space(5)
-            tabs.addView(button(s.title,s==station) {
-                station=s
-                showTabs()
-                list.removeAllViews()
-                refresh()
-            },weight())
+    private fun header(title: String,subtitle: String,back: (() -> Unit)?=null) {
+        if(back!=null) {
+            content.addView(button("‹ 返回",false,back),LinearLayout.LayoutParams(-2,-2))
+            content.space(8)
+        }
+        content.addView(text(title,24,ink,true))
+        content.space(5);content.addView(text(subtitle,12,muted))
+        notice=text(message,12,if(message.startsWith("已"))green else muted).also {
+            it.setPadding(dp(12),dp(10),dp(12),dp(10))
+            it.setBackgroundResource(R.drawable.fol_glass_surface)
+            it.visibility=if(message.isBlank())View.GONE else View.VISIBLE
+            content.addView(it,LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(12)})
         }
     }
-
-    private var pendingRefresh: String?=null
-    fun refresh(message: String="") {
-        if(busy) {
-            if(message.isNotEmpty())pendingRefresh=message
-            return
-        }
-        change { message }
+    private fun markBusy(value: Boolean) {
+        busy=value
+        buttons.forEach {it.isEnabled=!value}
+        if(value)notice?.apply {text="正在处理，请稍候…";visibility=View.VISIBLE}
     }
-    fun tick() {
-        if(!busy && System.currentTimeMillis()>=deadline) refresh()
-    }
-    private fun change(action: EquipmentStore.(Station)->String) {
-        if(busy || closed)return
-        busy=true
-        val selected=station
+    private fun work(action: EquipmentStore.()->Any? = {null},done: (Any?)->Unit = {}) {
+        if(closed)return
+        if(busy){pending=true;return}
+        val atVersion=version
+        markBusy(true)
         disk.execute {
-            val result=runCatching { store.action(selected) }
-            val view=runCatching { store.snapshot(selected) }
+            val result=runCatching {store.action()}
+            val snapshot=runCatching {
+                Triple(store.boards(),store.entries(),if(selectedId>0)store.get(selectedId) else null)
+            }
             main.post {
                 if(closed)return@post
-                busy=false
-                val message=result.getOrElse { it.message ?: "操作未完成" }
-                view.onSuccess { render(it,message) }.onFailure {
-                    deadline=Long.MAX_VALUE
-                    banner.text="无法读取预约，请重试 · "+it.message
-                    list.removeAllViews()
-                    list.addView(button("刷新设备") { refresh() })
+                markBusy(false)
+                snapshot.onSuccess {(all,list,b)->
+                    boards=all;rows=list;selected=b
+                    if(b!=null && b.id==selectedId && screen!="overview")station=b.station
                 }
-                pendingRefresh?.let { pendingRefresh=null;refresh(it) }
+                if(result.isFailure)message=result.exceptionOrNull()?.message ?: "操作未完成，请重试"
+                else if(version==atVersion)done(result.getOrNull())
+                if(snapshot.isFailure)message="读取失败，请重试："+snapshot.exceptionOrNull()?.message
+                deadline=boards.values.flatMap {it.open}.flatMap {listOf(it.start,it.end)}
+                    .filter {it>System.currentTimeMillis()}.minOrNull() ?: Long.MAX_VALUE
+                render();renderRecordRows()
+                if(pending){pending=false;refresh()}
             }
         }
     }
-    fun close() {
-        closed=true
-        disk.execute { store.close() }
+    fun refresh(hint: String="") {
+        if(hint.isNotBlank())message=hint
+        work()
     }
-
-    private fun render(board: Board, message: String) {
-        deadline=board.open.flatMap { listOf(it.start,it.end) }.filter { it>board.now }.minOrNull() ?: Long.MAX_VALUE
-        stage.bind(station,board)
-        banner.text=message.ifBlank { when {
-            board.offline -> "检修中 · 已暂停上机分配"
-            board.current!=null -> "正在使用 · 到期自动归还，提前结束请点击归还"
-            board.people.isEmpty() -> "先录入本人，再预约设备并登记培训资格"
-            else -> "按预约开始时间排队，同一时段先申请者优先。排到后刷脸上机"
-        } }
-        banner.setTextColor(if(message.isNotEmpty() && !message.startsWith("上机成功")) muted else ink)
-        list.removeAllViews()
-        val actions=row()
-        actions.addView(button(if(board.people.isEmpty()) "去录入人员" else "预约设备",true) {
-            if(board.people.isEmpty()) navigate("people") else reserve(board)
-        },weight())
-        actions.space(6)
-        actions.addView(button("培训资格") { training(board) },weight())
-        actions.space(6)
-        actions.addView(button(if(board.offline) "恢复设备" else "设备检修") {
-            change { maintenance(it,!board.offline) }
-        },weight())
-        list.addView(actions)
-        list.space(15)
-        list.addView(text("使用与预约   "+board.open.size,17,ink,true))
-        list.space(9)
-        if(board.open.isEmpty()) {
-            card().addView(text("暂无预约。可选择立即开始，也可预约稍后的时段。",13,muted))
+    fun tick() {if(!busy && System.currentTimeMillis()>=deadline)refresh()}
+    fun save(out: Bundle) {
+        out.putString("station",station.name)
+        out.putString("equipment_screen",screen)
+        out.putLong("equipment_id",selectedId)
+        out.putString("equipment_origin",origin)
+        out.putBundle("equipment_outcome",outcome)
+    }
+    fun close(){closed=true;disk.execute {store.close()}}
+    fun overview() {
+        version++;resetScroll=true;screen="overview";origin="equipment";message="";outcome=null
+        render();refresh()
+    }
+    private fun device(s: Station) {
+        version++;resetScroll=true;station=s;screen="device";origin="equipment";message="";outcome=null
+        render();refresh();page.scrollTo(0,0)
+    }
+    fun open(id: Long,from: String="equipment") {
+        version++;resetScroll=true;selectedId=id;selected=rows.firstOrNull {it.id==id}
+        selected?.let {station=it.station}
+        screen="booking";origin=from;message="";outcome=null
+        navigate("equipment");render();refresh();page.scrollTo(0,0)
+    }
+    fun returnToApplication(id: Long,hint: String="") {
+        version++;resetScroll=true;selectedId=id;screen="booking";message=hint;outcome=null
+        navigate("equipment");refresh();page.scrollTo(0,0)
+    }
+    fun result(id: Long,identity: Boolean,granted: Boolean,detail: String,record: String?,name: String) {
+        version++;resetScroll=true;selectedId=id;screen="result";message=""
+        outcome=Bundle().apply {
+            putBoolean("identity",identity);putBoolean("granted",granted);putString("detail",detail)
+            putString("record",record);putString("name",name);putLong("time",System.currentTimeMillis())
         }
-        val ordered=board.open.sortedBy { if(it.active) 0 else if(it==board.next) 1 else 2 }
-        for(b in ordered) {
-            val block=card()
+        navigate("equipment");refresh();page.scrollTo(0,0)
+    }
+    fun back(): Boolean {
+        when(screen) {
+            "overview" -> return false
+            "device" -> overview()
+            "result" -> {screen="booking";outcome=null;version++;message="";render();refresh()}
+            else -> if(origin=="records"){screen="overview";version++;navigate("records")}
+                else device(station)
+        }
+        return true
+    }
+    private fun render() {
+        if(!page.isShown)return
+        val oldY=if(resetScroll)0 else page.scrollY
+        resetScroll=false
+        val atVersion=version
+        buttons.clear()
+        (stage.parent as? android.view.ViewGroup)?.removeView(stage)
+        content.removeAllViews()
+        when(screen) {
+            "device" -> renderDevice()
+            "booking" -> renderBooking()
+            "result" -> renderResult()
+            else -> renderOverview()
+        }
+        page.post {if(version==atVersion)page.scrollTo(0,oldY)}
+    }
+    private fun renderOverview() {
+        header("设备工作台","光栈 · 本机模拟设备，刷脸核验使用真实相机")
+        content.space(12)
+        content.addView(text("选择设备 → 提交申请 → 排到后刷脸 → 使用与归还",12,blue))
+        for(s in Station.entries) {
+            val board=boards[s]
+            val card=block()
             val top=row()
-            val status=board.status(b)
-            top.addView(text(b.name,16,ink,true),weight())
-            top.addView(text(status,14,if(status in listOf("可上机","使用中"))green else amber,true))
-            block.addView(top)
-            block.space(5)
-            block.addView(text(b.slot+"  ·  北京时间",12,muted))
-            block.space(10)
-            val controls=row()
-            if(b.active) {
-                controls.addView(button("结束使用并归还",true) {
-                    confirm("归还 "+b.station.title,"确认结束 "+b.name+" 的本次使用？") {
-                        change { finish(b.id,true) }
-                    }
-                },weight())
-            } else {
-                if(status=="可上机" || (status=="待培训" && b.eligible(board.now) && !board.offline && board.current==null)) {
-                    controls.addView(button("刷脸上机",true) { verify(b) },weight())
-                    controls.space(6)
-                }
-                controls.addView(button("取消预约") {
-                    confirm("取消预约",b.name+" · "+b.slot) { change { finish(b.id,false) } }
-                },weight())
+            top.addView(text(s.title,18,ink,true),weight())
+            top.addView(text(if(board==null)"读取中" else if(board.offline)"检修中" else if(board.current!=null)"使用中" else "空闲",
+                13,if(board?.offline==true)amber else green,true))
+            card.addView(top);card.space(5)
+            card.addView(text(s.code+" · "+s.sample,12,muted))
+            if(s==Station.SCAN && board!=null) {
+                card.space(12);stage.bind(s,board)
+                card.addView(stage,LinearLayout.LayoutParams(-1,dp(165)))
             }
-            block.addView(controls)
+            card.space(8)
+            card.addView(text(board?.current?.let {"当前使用："+it.name+" · 截止 "+it.slot.substringAfter(" — ")}
+                ?: if(board?.offline==true)"暂停申请和分配" else "可选择时段申请，同一设备按序分配",12,muted))
+            card.action("查看设备与申请 →",s==Station.SCAN){device(s)}
         }
-        list.space(6)
-        list.addView(text("最近使用",17,ink,true))
-        list.space(8)
-        if(board.recent.isEmpty())list.addView(text("归还后可查看本机最近 10 次使用并导出 PDF",13,muted))
-        for(b in board.recent) {
-            val history=row()
-            val detail=column()
-            detail.addView(text(b.name+" · "+b.state,14,ink,true))
-            detail.addView(text(com.faceoslab.app.report.ReportWriter.date(b.entered)+"  /  "+Booking.duration(b.elapsed(board.now)),12,muted))
-            history.addView(detail,weight())
-            history.addView(button("使用单 PDF") { ReportActivity.equipment(activity,b.id) })
-            card().addView(history)
+        content.space(12)
+        content.addView(text("未录入本人？请先到「人员」新增人员。",12,muted))
+    }
+    private fun renderDevice() {
+        val board=boards[station]
+        header(station.title,station.code+" · 设备详情与排队申请"){back()}
+        if(board==null){content.action("重新读取"){refresh()};return}
+        content.space();stage.bind(station,board)
+        content.addView(stage,LinearLayout.LayoutParams(-1,dp(208)))
+        val rule=block()
+        rule.addView(text("使用规则",16,ink,true));rule.space(6)
+        rule.addView(text("同一设备每次只分配给一人。按申请开始时间排序，同时间先提交者优先。等待不延长截止时间，申请成功不保证获得使用权。",12,muted))
+        rule.action(if(board.people.isEmpty())"先录入人员" else if(board.offline)"设备检修中" else "提交上机申请",true) {
+            if(board.people.isEmpty())navigate("people") else reserve(board)
         }
-        list.space(14)
-        list.addView(button("返回首页") { navigate("home") },LinearLayout.LayoutParams(-1,-2))
-        if(message.isNotBlank())page.scrollTo(0,0)
+        if(board.offline && board.people.isNotEmpty())(rule.getChildAt(rule.childCount-1) as Button).isEnabled=false
+        content.space(18)
+        content.addView(text("当前使用与排队 · "+board.open.size,17,ink,true))
+        if(board.open.isEmpty())block().addView(text("暂无申请。提交后可在「记录 → 申请」查看。",13,muted))
+        for(b in board.open.sortedBy {if(it.active)0 else 1}) {
+            val card=block()
+            val line=row();line.addView(text(b.name,16,ink,true),weight())
+            line.addView(text(board.status(b),13,if(board.status(b) in listOf("使用中","可上机"))green else amber,true))
+            card.addView(line);card.space(5);card.addView(text(b.slot+" · 北京时间",11,muted))
+            card.action(if(b.active)"查看本次使用" else "查看申请 A-"+b.id){open(b.id)}
+        }
     }
-
-    private fun confirm(title: String,message: String, action: ()->Unit) {
-        AlertDialog.Builder(activity).setTitle(title).setMessage(message).setPositiveButton("确认") {_,_->action()}
-            .setNegativeButton("取消",null).show()
+    private fun renderBooking() {
+        val b=selected
+        header(if(b?.active==true)"本次使用" else if((b?.returned ?: 0L)>0)"设备使用单" else "上机申请",
+            "申请 A-"+selectedId+" · "+station.title){back()}
+        if(b==null){content.action("刷新申请"){refresh()};return}
+        val board=boards[b.station] ?: return
+        val status=board.status(b)
+        val card=block()
+        val name=row()
+        val avatar=ImageView(activity).apply {
+            PersonAvatar.load(activity,b.name)?.let {setImageBitmap(it)}
+                ?: setImageResource(R.drawable.fol_color_profile)
+            scaleType=ImageView.ScaleType.CENTER_CROP
+        }
+        name.addView(avatar,LinearLayout.LayoutParams(dp(44),dp(44)).apply {marginEnd=dp(12)})
+        val words=column();words.addView(text(b.name,18,ink,true))
+        words.addView(text(b.station.title+" · "+b.station.code,12,muted))
+        name.addView(words,weight());name.addView(text(status,13,if(status in listOf("使用中","可上机","已归还","到期归还"))green else amber,true))
+        card.addView(name);card.space(13)
+        card.addView(text(b.slot+" · 北京时间",12,muted));card.space(9)
+        card.addView(text(board.reason(b),13,ink))
+        if(b.active) {
+            content.space();stage.bind(b.station,board)
+            content.addView(stage,LinearLayout.LayoutParams(-1,dp(196)))
+            val timing=block()
+            timing.addView(text("上机时间  "+ReportWriter.date(b.entered),12,muted))
+            timing.space(6);timing.addView(text("实际占用计时见上方设备视图",13,blue))
+            b.verification?.let {id->timing.action("查看关联核验"){recordDetail(id)}}
+            content.action("结束使用并归还",true) {
+                confirm("归还设备","确认结束 "+b.name+" 的本次使用？") {
+                    work({finish(b.id,true)}) {
+                        selected=it as Booking
+                        message="已归还，设备已释放。可查看使用单并导出 PDF。"
+                    }
+                }
+            }
+        } else if(b.returned>0) {
+            val times=block()
+            times.addView(text("开始："+ReportWriter.date(b.entered),13))
+            times.space(7);times.addView(text("归还："+ReportWriter.date(b.returned),13))
+            times.space(7);times.addView(text("实际使用："+Booking.duration(b.elapsed(board.now)),16,blue,true))
+            content.action("预览并导出使用单 PDF",true){ReportActivity.equipment(activity,b.id)}
+            b.verification?.let {id->content.action("查看关联核验"){recordDetail(id)}}
+            content.action("返回设备工作台"){overview()}
+        } else if(b.pending) {
+            if(status=="可上机")content.action("开始刷脸上机",true) {
+                work({val current=snapshot(b.station);check(current.status(b)=="可上机"){current.reason(b)};get(b.id)}) {
+                    val fresh=it as? Booking
+                    if(fresh!=null)verify(fresh)
+                }
+            }
+            else content.action("刷新申请状态",true){refresh()}
+            content.action("取消本次申请") {
+                confirm("取消申请",b.name+" · "+b.slot+"\n取消后如需使用，请重新提交申请。") {
+                    work({finish(b.id,false)}) {selected=it as Booking;message="申请已取消"}
+                }
+            }
+        } else content.action("重新申请本设备",true){device(b.station)}
     }
-
+    private fun renderResult() {
+        val result=outcome ?: run {screen="booking";renderBooking();return}
+        val identity=result.getBoolean("identity")
+        val granted=result.getBoolean("granted")
+        header("本次上机结果",station.title+" · 申请 A-"+selectedId){back()}
+        val card=block()
+        card.addView(text(if(granted)"✓ 已获得设备使用权" else if(identity)"身份已确认，设备未分配" else "本次核验未通过",
+            21,if(granted)green else amber,true))
+        card.space(12)
+        card.addView(text("识别结果："+result.getString("name").orEmpty(),14))
+        card.space(7);card.addView(text(ReportWriter.date(result.getLong("time")),12,muted))
+        card.space(12);card.addView(text(result.getString("detail").orEmpty(),14))
+        val checks=block()
+        checks.addView(text("人脸与活体："+if(identity)"通过" else "未确认",14,if(identity)green else amber))
+        checks.space(9);checks.addView(text("设备分配："+if(granted)"成功" else "未分配",14,if(granted)green else amber))
+        content.action(if(granted)"查看本次使用" else "返回申请，查看状态",true) {
+            screen="booking";version++;outcome=null;message="";render();refresh()
+        }
+        result.getString("record")?.let {id->content.action("查看本次核验详情"){recordDetail(id)}}
+    }
+    private fun confirm(title: String,body: String,action: ()->Unit) {
+        AlertDialog.Builder(activity).setTitle(title).setMessage(body)
+            .setPositiveButton("确认"){_,_->action()}.setNegativeButton("取消",null).show()
+    }
     private fun reserve(board: Board) {
+        if(board.offline){message="设备检修中";render();return}
         val names=board.people.keys.sorted()
-        val box=column().apply { setPadding(dp(24),dp(8),dp(24),dp(10)) }
-        fun pick(label: String, options: List<String>)=Spinner(activity).apply {
+        val box=column().apply {setPadding(dp(22),dp(8),dp(22),dp(12))}
+        fun pick(label: String,options: List<String>)=Spinner(activity).apply {
             box.addView(text(label,13,muted))
             adapter=ArrayAdapter(activity,android.R.layout.simple_spinner_dropdown_item,options)
             box.addView(this,LinearLayout.LayoutParams(-1,dp(50)))
         }
-        val person=pick("预约人",names)
+        val person=pick("申请人（本机登记人员）",names)
         val delay=pick("开始时间",listOf("现在","15 分钟后","30 分钟后","1 小时后"))
-        val duration=pick("使用时长",listOf("15 分钟","30 分钟","60 分钟"))
-        box.addView(text("预约不自动开机。需登记培训资格并在时段内刷脸。",12,muted))
-        AlertDialog.Builder(activity).setTitle("预约"+station.title).setView(box)
-            .setNegativeButton("取消",null).setPositiveButton("确认预约") {_,_->
+        val duration=pick("申请时段长度",listOf("15 分钟","30 分钟","60 分钟"))
+        box.addView(text("申请不保证获得设备。排到后须刷脸，等待不延长截止时间。",12,muted))
+        val error=text("",12,amber);box.addView(error)
+        val dialog=AlertDialog.Builder(activity).setTitle("申请"+station.title).setView(box)
+            .setNegativeButton("取消",null).setPositiveButton("提交申请",null).create()
+        val target=station
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if(busy)return@setOnClickListener
                 val name=names[person.selectedItemPosition]
                 val offset=listOf(0,15,30,60)[delay.selectedItemPosition]
                 val minutes=listOf(15,30,60)[duration.selectedItemPosition]
-                change { reserve(it,name,board.people.getValue(name),offset,minutes) }
-            }.show()
-    }
-    private fun training(board: Board) {
-        if(board.people.isEmpty()) {navigate("people");return}
-        val people=board.people.toList().sortedBy { it.first }
-        val labels=people.map { (name,key)->name+if(key in board.trained)"    已培训" else "    待培训" }
-        AlertDialog.Builder(activity).setTitle("本机演示 · "+station.title).setItems(labels.toTypedArray()) {_,i->
-            val (name,key)=people[i]
-            val grant=key !in board.trained
-            confirm(if(grant)"登记培训通过" else "撤销培训资格",name+" · "+station.title+"\n仅模拟本机培训档案，已开始的使用不受影响。") {
-                change { training(it,key,grant) }
+                markBusy(true);dialog.setCancelable(false)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=false
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled=false
+                disk.execute {
+                    val result=runCatching {store.reserve(target,name,board.people.getValue(name),offset,minutes)}
+                    main.post {
+                        if(closed)return@post
+                        markBusy(false)
+                        dialog.setCancelable(true)
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled=true
+                        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled=true
+                        result.onSuccess { b->
+                            dialog.dismiss();selected=b;selectedId=b.id;screen="booking";origin="equipment";version++
+                            message="申请已提交。到时排到后，点击刷脸上机。";refresh()
+                        }.onFailure {error.text=it.message ?: "提交失败，请重试"}
+                    }
+                }
             }
-        }.setNegativeButton("关闭",null).show()
+        }
+        dialog.show()
     }
-
-    private fun comparison() {
-        val box=column().apply { setPadding(dp(22),dp(8),dp(22),dp(18)) }
+    fun records(category: String,query: String) {
+        if(category!=recordCategory || query!=recordQuery)activity.findViewById<ScrollView>(R.id.recordsPage).scrollTo(0,0)
+        recordCategory=category;recordQuery=query
+        renderRecordRows();refresh()
+    }
+    private fun renderRecordRows() {
+        if(!recordBox.isShown)return
+        val scroll=activity.findViewById<ScrollView>(R.id.recordsPage)
+        val oldY=scroll.scrollY
+        val category=recordCategory
+        val query=recordQuery
+        recordBox.removeAllViews()
+        val matches=rows.filter {b->
+            (recordCategory!="usage" || b.entered>0) &&
+                (b.name.contains(recordQuery,true) || b.station.title.contains(recordQuery,true))
+        }
+        recordBox.addView(text(if(recordCategory=="usage")"设备使用记录 · 当前及已结束使用" else "上机申请 · 包含等待、取消和过期",13,muted))
+        recordBox.space(7)
+        if(matches.isEmpty())block(recordBox).addView(text("暂无符合条件的记录",14,muted))
+        for(b in matches) {
+            val card=block(recordBox)
+            val board=boards[b.station]
+            card.addView(text(b.name+" · "+b.station.title,16,ink,true));card.space(6)
+            card.addView(text("A-"+b.id+" · "+(board?.status(b) ?: b.label),12,blue))
+            card.space(5);card.addView(text(b.slot+" · 北京时间",11,muted))
+            if(b.entered>0) {
+                card.space(5);card.addView(text("上机 "+ReportWriter.date(b.entered),11,muted))
+                if(b.returned>0){card.space(4);card.addView(text("用时 "+Booking.duration(b.elapsed(System.currentTimeMillis())),11,muted))}
+            }
+            card.action(if(b.active)"查看本次使用" else if(b.returned>0)"查看使用单" else "查看申请"){open(b.id,"records")}
+        }
+        recordBox.space(12);recordBox.addView(text("展示最近 500 条申请。使用单从具体已归还记录导出。",11,muted))
+        scroll.post {if(category==recordCategory && query==recordQuery)scroll.scrollTo(0,oldY)}
+    }
+    fun management() {
+        val box=column().apply {setPadding(dp(22),dp(8),dp(22),dp(16))}
+        box.addView(text("本机模拟设备管理",16,ink,true))
+        box.addView(text("使用中的设备须先归还。检修期间暂停新申请及分配。",12,muted))
+        for(s in Station.entries) {
+            box.space(10)
+            box.addView(button(s.title+" · 检修 / 恢复") {
+                work({snapshot(s)}) {value->
+                    val b=value as Board
+                    confirm(if(b.offline)"恢复设备" else "设为检修",s.title) {
+                        work({maintenance(s,!b.offline)}) {message=it as String}
+                    }
+                }
+            })
+        }
+        AlertDialog.Builder(activity).setTitle("故障与设备管理").setView(box).setPositiveButton("关闭",null).show()
+    }
+    fun comparison() {
+        val box=column().apply {setPadding(dp(22),dp(8),dp(22),dp(18))}
         box.addView(text("六个模拟任务争用一台设备，每次仅运行一个，执行中不抢占。数字越大优先级越高。",13,muted))
-        box.space(8)
-        box.addView(text("任务     到达 / 用时 / 优先级     单位为分钟",12,blue))
-        box.addView(text(Dispatch.sample.joinToString("\n") { "   "+it.name+"          "+it.arrival+"   /   "+it.minutes+"   /   "+it.priority },13))
+        box.space(8);box.addView(text("任务     到达 / 用时 / 优先级     单位为分钟",12,blue))
+        box.addView(text(Dispatch.sample.joinToString("\n") {"   "+it.name+"          "+it.arrival+" / "+it.minutes+" / "+it.priority},13))
         val colors=intArrayOf(0xff3361d6.toInt(),0xff197c85.toInt(),0xff8157b7.toInt(),0xffa95818.toInt(),0xff425b83.toInt(),0xffa04471.toInt())
         for(policy in Dispatch.Policy.entries) {
-            val slots=Dispatch.schedule(policy)
-            box.space(14)
-            box.addView(text(policy.label,15,ink,true))
+            val slots=Dispatch.schedule(policy);box.space(14);box.addView(text(policy.label,15,ink,true))
             val bar=row()
             for(slot in slots) {
-                val chip=text(slot.job.name,12,Color.WHITE,true)
-                chip.gravity=Gravity.CENTER
-                chip.setBackgroundColor(colors[slot.job.name[0]-'A'])
+                val chip=text(slot.job.name,12,Color.WHITE,true).apply {gravity=Gravity.CENTER;setBackgroundColor(colors[slot.job.name[0]-'A'])}
                 bar.addView(chip,LinearLayout.LayoutParams(0,dp(31),slot.job.minutes.toFloat()))
             }
             box.addView(bar)
-            box.addView(text(String.format(Locale.CHINA,"平均等待 %.1f 分钟   ·   最长 %d 分钟",
-                slots.map { it.waitTime }.average(),slots.maxOf { it.waitTime }),12,muted))
+            box.addView(text(String.format(Locale.CHINA,"平均等待 %.1f 分钟 · 最长 %d 分钟",slots.map {it.waitTime}.average(),slots.maxOf {it.waitTime}),12,muted))
         }
-        box.space(14)
-        box.addView(text("条宽表示用时。老化策略每等待 3 分钟提高一级，同分先到先得。本实验不占用预约设备。",12,muted))
-        AlertDialog.Builder(activity).setTitle("单设备调度对照").setView(ScrollView(activity).apply { addView(box) })
-            .setPositiveButton("完成",null).show()
+        box.space(14);box.addView(text("老化每等待 3 分钟加一级，同分先到先得。模拟对照不改变实际设备队列，也不改变相机 FIFO 与信号量限流。",12,muted))
+        AlertDialog.Builder(activity).setTitle("设备调度对照 · 模拟任务")
+            .setView(ScrollView(activity).apply {addView(box)}).setPositiveButton("完成",null).show()
     }
 }

@@ -25,12 +25,16 @@ class GlassUiController(
     private val activity: ComponentActivity,
     private val eventSnapshot: () -> List<Bundle>,
     private val templateNames: () -> List<String>,
-    initialPage: String = "home",
+    initialPage: String = "equipment",
     private val onPageChanged: (String) -> Unit = {},
     private val onImportSample: (String) -> Unit = {},
     private val onExportHistory: () -> Unit = {},
     private val onRecordDetail: (String)->Unit = {},
-    private val onExportReport: (String,String)->Unit = {_,_->}
+    private val onExportReport: (String,String)->Unit = {_,_->},
+    private val requestNavigation: (String)->Unit = {},
+    private val requestBack: ()->Unit = {},
+    private val onEquipmentRecords: (String,String)->Unit = {_,_->},
+    private val onPerson: (String)->Unit = {}
 ) {
     private val pages = mapOf(
         "equipment" to R.id.equipmentPage,
@@ -39,10 +43,12 @@ class GlassUiController(
         "tasks" to R.id.tasksPage,"task_detail" to R.id.taskDetailPage,"experiments" to R.id.experimentsPage
     )
     private val nav = mapOf(
-        "home" to R.id.nav_home, "verify" to R.id.nav_verify,
+        "equipment" to R.id.nav_home, "verify" to R.id.nav_verify, "people" to R.id.nav_people,
         "records" to R.id.nav_records, "system" to R.id.nav_system
     )
-    var currentPage = "home"; private set
+    var currentPage = ""; private set
+    var recordsCategory = "checks"; private set
+    private var detailReturn = "tasks"
     private var filter = "all"
     private var lastPeople = emptyList<String>()
     private var peopleRendered = false
@@ -59,14 +65,14 @@ class GlassUiController(
         })
     }
     init {
-        nav.forEach { (name, id) -> view<Button>(id).setOnClickListener { showPage(name) } }
-        view<Button>(R.id.home_start).setOnClickListener { showPage("verify") }
+        nav.forEach { (name, id) -> view<Button>(id).setOnClickListener { requestNavigation(name) } }
+        view<Button>(R.id.home_start).setOnClickListener { requestNavigation("verify") }
         view<Button>(R.id.home_people).setOnClickListener { showPage("people") }
         view<Button>(R.id.home_records).setOnClickListener { showPage("records") }
         view<Button>(R.id.home_all_records).setOnClickListener { showPage("records") }
         view<Button>(R.id.home_settings).setOnClickListener { view<Button>(R.id.settings).performClick() }
         for (id in listOf(R.id.verify_back, R.id.records_back, R.id.people_back, R.id.system_back)) {
-            view<Button>(id).setOnClickListener { showPage("home") }
+            view<Button>(id).setOnClickListener { requestBack() }
         }
         view<Button>(R.id.home_help).setOnClickListener {
             AlertDialog.Builder(activity).setTitle("欢迎使用 Face OS Lab")
@@ -77,6 +83,12 @@ class GlassUiController(
         view<Button>(R.id.history_export).setOnClickListener { onExportHistory() }
         view<Button>(R.id.record_pdf).setOnClickListener { onExportReport(filter,view<EditText>(R.id.record_query).text.toString()) }
         view<Button>(R.id.demo_cases).setOnClickListener { showCases() }
+        listOf("applications" to R.id.records_applications,"checks" to R.id.records_checks,"usage" to R.id.records_usage).forEach { (category,id) ->
+            view<Button>(id).setOnClickListener { selectRecords(category) }
+        }
+        watch(R.id.equipment_record_query) {
+            if(recordsCategory!="checks") onEquipmentRecords(recordsCategory,it.trim())
+        }
         watch(R.id.record_query) { renderRecords() }
         watch(R.id.result) {
             if ((currentPage=="home" || currentPage=="records") && SystemClock.elapsedRealtime()-lastRefresh>1500)
@@ -90,17 +102,15 @@ class GlassUiController(
         }
         activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if(currentPage=="task_detail") showPage("tasks")
-                else if(currentPage=="tasks") showPage("system")
-                else if(currentPage=="experiments") showPage("system")
-                else if (currentPage != "home") showPage("home")
-                else { isEnabled = false; activity.onBackPressedDispatcher.onBackPressed() }
+                requestBack()
             }
         })
         showPage(initialPage)
     }
     fun showPage(name: String) {
-        val target = if (pages.containsKey(name)) name else "home"
+        val requested=if(name=="home")"equipment" else name
+        val target = if (pages.containsKey(requested)) requested else "equipment"
+        if(target=="task_detail" && currentPage!="task_detail") detailReturn=currentPage.ifBlank {"tasks"}
         popup?.dismiss()
         pages.forEach { (key,id) ->
             val page = view<View>(id)
@@ -112,13 +122,40 @@ class GlassUiController(
                 ViewGroup.FOCUS_AFTER_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         // Keep TextureView attached so CameraX can create its surface before the verify page opens.
-        nav.forEach { (key,id) -> view<Button>(id).isSelected = key == target || (target in setOf("people","equipment") && key == "home") ||
-            (key=="system" && target in setOf("tasks","task_detail","experiments")) }
+        nav.forEach { (key,id) -> view<Button>(id).isSelected = key == target ||
+            (key=="system" && target in setOf("tasks","experiments")) ||
+            (target=="task_detail" && key==if(detailReturn=="records")"records" else "system") }
         val previousPage=currentPage
         currentPage = target
         if(previousPage!=target) onPageChanged(target)
         if (target == "people") renderPeople()
         if (target == "home" || target == "records") renderRecords()
+    }
+    fun parentOfDetail()=detailReturn
+    fun save(out: Bundle) {
+        out.putString("detail_return",detailReturn)
+        out.putString("record_filter",filter)
+    }
+    fun restore(saved: Bundle?) {
+        detailReturn=saved?.getString("detail_return") ?: detailReturn
+        filter=saved?.getString("record_filter") ?: filter
+        renderRecords()
+    }
+    fun selectRecords(category: String) {
+        recordsCategory=category.takeIf {it in setOf("checks","applications","usage")} ?: "checks"
+        val checks=recordsCategory=="checks"
+        view<View>(R.id.record_verifications).visibility=if(checks)View.VISIBLE else View.GONE
+        view<View>(R.id.equipment_records).visibility=if(checks)View.GONE else View.VISIBLE
+        view<View>(R.id.equipment_record_query).visibility=if(checks)View.GONE else View.VISIBLE
+        listOf("applications" to R.id.records_applications,"checks" to R.id.records_checks,"usage" to R.id.records_usage).forEach {(key,id)->
+            view<Button>(id).apply {
+                isSelected=key==recordsCategory
+                alpha=if(isSelected)1f else .55f
+                setTypeface(typeface,if(isSelected)1 else 0)
+            }
+        }
+        if(checks)renderRecords()
+        else onEquipmentRecords(recordsCategory,view<EditText>(R.id.equipment_record_query).text.toString().trim())
     }
     fun setVerificationState(title: String,step: Int) {
         view<TextView>(R.id.verify_state_title).text=title
@@ -152,7 +189,8 @@ class GlassUiController(
                 else if(decision=="live_failed") "本轮未能确认活体，请重新核验"
                 else "未在规定时间内完成采集"
             val date=SimpleDateFormat("MM-dd HH:mm:ss",Locale.CHINA).format(Date(it.getLong("recorded_at_ms")))
-            Decision(name,"$date\n$description",passed,it.getString("record_id").orEmpty(),it.getString("note").orEmpty())
+            val use=when(it.getString("purpose")) {"equipment"->"设备上机";"standalone"->"独立核验";else->"用途未记录"}
+            Decision(name,"$date · $use\n$description",passed,it.getString("record_id").orEmpty(),it.getString("note").orEmpty())
         }.distinctBy { it.recordId }.toList()
     }
     private fun label(text: String,size: Float = 14f,muted: Boolean = false) = TextView(activity).apply {
@@ -202,7 +240,7 @@ class GlassUiController(
             render(R.id.recent_list,all.take(2))
             view<View>(R.id.recent_empty).visibility=if(all.isEmpty()) View.VISIBLE else View.GONE
         }
-        if(currentPage == "records") {
+        if(currentPage == "records" && recordsCategory=="checks") {
             val query=view<EditText>(R.id.record_query).text.toString().trim()
             val matches=all.filter { (filter=="all" || it.passed == (filter=="pass")) && it.name.contains(query,ignoreCase=true) }
             render(R.id.records_list,matches)
@@ -225,7 +263,11 @@ class GlassUiController(
             }
             words.addView(label(name).apply { setTypeface(typeface,1) })
             words.addView(label(if(name.startsWith("公开样例 · ")) "公开样例模板 · 相机核验仍检查活体" else "本地人脸模板与头像",11f,true).apply { setPadding(0,dp(5),0,0) })
-            row.addView(words);box.addView(row)
+            row.addView(words)
+            row.isClickable=true;row.isFocusable=true
+            row.contentDescription="查看人员资料 "+name
+            row.setOnClickListener { onPerson(name) }
+            box.addView(row)
         }
         box.addView(label("公开人像案例",16f).apply { setPadding(0,dp(16),0,dp(8));setTypeface(typeface,1) })
         box.addView(label("公开授权图片，可查看来源并导入演示模板；不生成核验记录。",12f,true).apply { setPadding(0,0,0,dp(12)) })

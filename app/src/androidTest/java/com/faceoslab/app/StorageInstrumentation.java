@@ -32,9 +32,15 @@ public class StorageInstrumentation extends Instrumentation {
     @Override public void onStart() {
         Bundle answer=new Bundle();
         try {
+            if("organization".equals(phase)) {
+                OrganizationChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: five tabs, default equipment page, application return, standalone start/cancel, equipment start/cancel, no training UI and record categories. No successful inference simulated.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
             if("equipment".equals(phase)) {
                 EquipmentChecks.INSTANCE.run(getTargetContext());
-                answer.putString("stream","PASS: equipment reservations, eligibility, concurrent claims, restart, expiry and PDF");
+                answer.putString("stream","PASS: applications, no training requirement, identity mismatch, concurrent claims, restart, expiry, PDF, equipment and history migrations");
                 finish(Activity.RESULT_OK,answer);
                 return;
             }

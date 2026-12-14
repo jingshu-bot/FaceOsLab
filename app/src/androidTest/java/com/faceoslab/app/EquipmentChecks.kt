@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Bundle
 import com.faceoslab.app.data.FaceStore
+import com.faceoslab.app.data.VerificationHistory
 import com.faceoslab.app.equipment.EquipmentStore
+import com.faceoslab.app.equipment.ClaimResult
 import com.faceoslab.app.equipment.Station
 import com.faceoslab.app.report.ReportOptions
 import com.faceoslab.app.report.ReportWriter
@@ -23,6 +25,7 @@ object EquipmentChecks {
             override fun getFilesDir(): File = folder
         }
         val db = "equipment-$token.db"
+        val historyFile = "history-$token.db"
         val station = Station.SCAN
         val pool = Executors.newFixedThreadPool(2)
         try {
@@ -38,27 +41,24 @@ object EquipmentChecks {
                 check(runCatching { store.reserve(Station.PRINT,"甲",a,0,15,now) }.isFailure)
                 store.reserve(station,"乙",b,0,30,now)
                 val (first,second) = store.snapshot(station).open
-                store.claim(station,first.id,"甲","untrained")
-                check(store.snapshot(station).current == null)
-                store.training(station,b,true)
-                check(store.snapshot(station).next == second)
-                store.training(station,a,true)
-                store.claim(station,second.id,"乙","out-of-order")
-                store.claim(station,first.id,"乙","wrong-person")
+                check(store.snapshot(station).next == first)
+                check(!store.claim(station,second.id,"乙","out-of-order").granted)
+                check(!store.claim(station,first.id,"乙","wrong-person").granted)
                 store.maintenance(station,true)
-                store.claim(station,first.id,"甲","maintenance")
+                check(!store.claim(station,first.id,"甲","maintenance").granted)
+                check(runCatching {store.reserve(Station.SCAN,"甲",a,15,15)}.isFailure)
                 check(store.snapshot(station).current == null)
                 store.maintenance(station,false)
                 val barrier = CyclicBarrier(2)
                 val attempts = (1..2).map { i ->
-                    pool.submit<String> {
+                    pool.submit<ClaimResult> {
                         EquipmentStore(context,db).use {
                             barrier.await(5,TimeUnit.SECONDS)
                             it.claim(station,first.id,"甲","grant-$i")
                         }
                     }
                 }
-                check(attempts.map { it.get(15,TimeUnit.SECONDS) }.count { it.startsWith("上机成功") } == 1)
+                check(attempts.map { it.get(15,TimeUnit.SECONDS) }.count { it.granted } == 1)
                 check(runCatching { store.maintenance(station,true) }.isFailure)
                 first
             }
@@ -88,11 +88,43 @@ object EquipmentChecks {
                 check(expired.open.isEmpty() && expired.recent.first().state == "到期归还")
                 faces.delete("甲")
                 faces.enroll("甲",FloatArray(512) { 0.3f })
-                check(store.roster().getValue("甲") !in expired.trained)
+                val oldOwner=reservation.owner
+                check(store.roster().getValue("甲")!=oldOwner)
+                // A v1.2.0 database keeps its applications and sessions through upgrade.
+                val sql=store.writableDatabase
+                sql.execSQL("CREATE TABLE training(device TEXT,owner TEXT,PRIMARY KEY(device,owner))")
+                sql.execSQL("INSERT INTO training VALUES('SCAN','obsolete')")
+                sql.version=1
+            }
+            EquipmentStore(context,db).use {store->
+                check(store.entries().size==2)
+                check(store.readableDatabase.rawQuery("SELECT name FROM sqlite_master WHERE name='training'",null).use {!it.moveToFirst()})
+                check(store.receipt(reservation.id).verification!=null)
+            }
+            // Upgrade an actual v2 history file, preserving a row with no claimed purpose.
+            context.openOrCreateDatabase(historyFile,Context.MODE_PRIVATE,null).use {sql->
+                sql.execSQL("CREATE TABLE decisions (id TEXT PRIMARY KEY, recorded_at_ms INTEGER NOT NULL, note TEXT NOT NULL, decision TEXT NOT NULL, passed INTEGER NOT NULL, similarity REAL, score REAL, round_ms REAL, round_id INTEGER, epoch INTEGER, seq INTEGER, details TEXT NOT NULL DEFAULT '{}')")
+                sql.execSQL("INSERT INTO decisions(id,recorded_at_ms,note,decision,passed) VALUES('old',1,'旧记录','passed',1)")
+                sql.version=2
+            }
+            VerificationHistory(context,historyFile).use {history->
+                check(history.snapshot().single().getString("purpose")=="")
+                history.append(Bundle().apply {
+                    putString("record_id","new")
+                    putLong("recorded_at_ms",now)
+                    putString("note","甲");putBoolean("passed",true);putString("decision","passed")
+                    putString("purpose","equipment");putLong("booking_id",reservation.id);putString("device","SCAN")
+                })
+            }
+            VerificationHistory(context,historyFile).use {history->
+                val record=history.reportRows(0,Long.MAX_VALUE,"all","","new").single()
+                check(record.getString("purpose")=="equipment" && record.getLong("booking_id")==reservation.id)
+                check(history.count()==2L)
             }
         } finally {
             pool.shutdownNow()
             target.deleteDatabase(db)
+            target.deleteDatabase(historyFile)
             folder.deleteRecursively()
         }
     }

@@ -9,13 +9,18 @@ import java.io.File
 import java.util.UUID
 
 /** App-private durable final decisions. Called only by the activity's disk executor. */
-class VerificationHistory(context: Context) : SQLiteOpenHelper(context.applicationContext,"verification_history.db",null,2) {
+class VerificationHistory @JvmOverloads constructor(context: Context,file: String="verification_history.db") : SQLiteOpenHelper(context.applicationContext,file,null,3) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE decisions (id TEXT PRIMARY KEY, recorded_at_ms INTEGER NOT NULL, note TEXT NOT NULL, decision TEXT NOT NULL, passed INTEGER NOT NULL, similarity REAL, score REAL, round_ms REAL, round_id INTEGER, epoch INTEGER, seq INTEGER, details TEXT NOT NULL DEFAULT '{}')")
+        db.execSQL("CREATE TABLE decisions (id TEXT PRIMARY KEY, recorded_at_ms INTEGER NOT NULL, note TEXT NOT NULL, decision TEXT NOT NULL, passed INTEGER NOT NULL, similarity REAL, score REAL, round_ms REAL, round_id INTEGER, epoch INTEGER, seq INTEGER, details TEXT NOT NULL DEFAULT '{}', purpose TEXT NOT NULL DEFAULT '', booking_id INTEGER, device TEXT)")
         db.execSQL("CREATE INDEX decisions_time ON decisions(recorded_at_ms)")
     }
     override fun onUpgrade(db: SQLiteDatabase,oldVersion: Int,newVersion: Int) {
         if(oldVersion<2) db.execSQL("ALTER TABLE decisions ADD COLUMN details TEXT NOT NULL DEFAULT '{}'")
+        if(oldVersion<3) {
+            db.execSQL("ALTER TABLE decisions ADD COLUMN purpose TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE decisions ADD COLUMN booking_id INTEGER")
+            db.execSQL("ALTER TABLE decisions ADD COLUMN device TEXT")
+        }
     }
     fun append(value: Bundle) {
         val id=value.getString("record_id") ?: UUID.randomUUID().toString()
@@ -24,6 +29,9 @@ class VerificationHistory(context: Context) : SQLiteOpenHelper(context.applicati
             put("note",value.getString("note").orEmpty());put("decision",value.getString("decision").orEmpty())
             put("passed",if(value.getBoolean("passed")) 1 else 0)
             put("details",value.getString("details") ?: "{}")
+            put("purpose",value.getString("purpose") ?: "")
+            if(value.containsKey("booking_id"))put("booking_id",value.getLong("booking_id"))
+            put("device",value.getString("device"))
             listOf("similarity","score","round_ms").forEach { if(value.containsKey(it)) put(it,value.getDouble(it)) }
             listOf("round_id","epoch","seq").forEach { put(it,value.getLong(it)) }
         }
@@ -57,6 +65,10 @@ class VerificationHistory(context: Context) : SQLiteOpenHelper(context.applicati
                 putString("note",cursor.getString(cursor.getColumnIndexOrThrow("note")))
                 putString("decision",cursor.getString(cursor.getColumnIndexOrThrow("decision")))
                 putString("details",cursor.getString(cursor.getColumnIndexOrThrow("details")))
+                putString("purpose",cursor.getString(cursor.getColumnIndexOrThrow("purpose")))
+                putString("device",cursor.getString(cursor.getColumnIndexOrThrow("device")))
+                val bookingColumn=cursor.getColumnIndexOrThrow("booking_id")
+                if(!cursor.isNull(bookingColumn))putLong("booking_id",cursor.getLong(bookingColumn))
                 putBoolean("passed",cursor.getInt(cursor.getColumnIndexOrThrow("passed"))!=0)
                 listOf("recorded_at_ms","round_id","epoch","seq").forEach { putLong(it,cursor.getLong(cursor.getColumnIndexOrThrow(it))) }
                 listOf("similarity","score","round_ms").forEach { key ->
@@ -71,7 +83,7 @@ class VerificationHistory(context: Context) : SQLiteOpenHelper(context.applicati
         val folder=File(context.getExternalFilesDir(null),"history").apply { mkdirs() }
         val target=File(folder,"verification_${System.currentTimeMillis()}.csv")
         fun quoted(value: String)="\""+value.replace("\"","\"\"")+"\""
-        readableDatabase.rawQuery("SELECT id,recorded_at_ms,note,decision,passed,similarity,score,round_ms,details FROM decisions ORDER BY recorded_at_ms,rowid",null).use { cursor ->
+        readableDatabase.rawQuery("SELECT id,recorded_at_ms,note,decision,passed,similarity,score,round_ms,details,purpose,booking_id,device FROM decisions ORDER BY recorded_at_ms,rowid",null).use { cursor ->
             target.bufferedWriter().use { writer ->
                 writer.append('\uFEFF');writer.appendLine(cursor.columnNames.joinToString(","))
                 while(cursor.moveToNext()) writer.appendLine((0 until cursor.columnCount).joinToString(",") { quoted(if(cursor.isNull(it)) "" else cursor.getString(it)) })
