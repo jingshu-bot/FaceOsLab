@@ -8,9 +8,9 @@ class EquipmentFlowTest {
     private fun request(id: Long=1,start: Long=100,end: Long=1000,
         owner: String="a",name: String="甲",state: String="已预约") =
         Booking(id,Station.SCAN,name,owner,start,end,state,0,0,null)
-    private fun board(open: List<Booking>,now: Long=200,offline: Boolean=false,
+    private fun board(open: List<Booking>,now: Long=200,
         people: Map<String,String> = mapOf("甲" to "a","乙" to "b")) =
-        Board(people,open,emptyList(),offline,now)
+        Board(people,open,emptyList(),now)
     @Test fun firstRegisteredApplicantCanUseWithoutAnyTrainingState() {
         val a=request()
         assertEquals("可上机",board(listOf(a)).status(a))
@@ -39,10 +39,10 @@ class EquipmentFlowTest {
         assertEquals("未到时段",v.status(future))
         assertEquals("已过期",v.status(expired))
     }
-    @Test fun maintenancePreventsUseAndTerminalStatusRemainsVisible() {
+    @Test fun terminalStatesRemainVisibleWithoutBlockingNewApplications() {
         val a=request()
-        val v=board(listOf(a),offline=true)
-        assertEquals("设备检修",v.status(a))
+        val v=board(listOf(a))
+        assertEquals("可上机",v.status(a))
         assertEquals("已取消",v.status(a.copy(state="已取消")))
         assertEquals("已归还",v.status(a.copy(state="已归还")))
     }

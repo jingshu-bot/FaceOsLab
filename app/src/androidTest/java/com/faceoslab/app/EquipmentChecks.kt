@@ -44,27 +44,31 @@ object EquipmentChecks {
                 check(store.snapshot(station).next == first)
                 check(!store.claim(station,second.id,"乙","out-of-order").granted)
                 check(!store.claim(station,first.id,"乙","wrong-person").granted)
-                store.maintenance(station,true)
-                check(!store.claim(station,first.id,"甲","maintenance").granted)
-                check(runCatching {store.reserve(Station.SCAN,"甲",a,15,15)}.isFailure)
                 check(store.snapshot(station).current == null)
-                store.maintenance(station,false)
                 val barrier = CyclicBarrier(2)
                 val attempts = (1..2).map { i ->
                     pool.submit<ClaimResult> {
                         EquipmentStore(context,db).use {
+                            it.writableDatabase // Prepare both handles before racing allocation.
                             barrier.await(5,TimeUnit.SECONDS)
                             it.claim(station,first.id,"甲","grant-$i")
                         }
                     }
                 }
                 check(attempts.map { it.get(15,TimeUnit.SECONDS) }.count { it.granted } == 1)
-                check(runCatching { store.maintenance(station,true) }.isFailure)
+                // A legacy v2 device marked offline must retain its active and queued sessions.
+                store.writableDatabase.apply {
+                    execSQL("CREATE TABLE offline(device TEXT PRIMARY KEY)")
+                    execSQL("INSERT INTO offline VALUES('SCAN')")
+                    version=2
+                }
                 first
             }
             EquipmentStore(context,db).use { store ->
                 val live = requireNotNull(store.snapshot(station).current)
                 check(live.id == reservation.id)
+                check(store.snapshot(station).open.size==2)
+                check(store.readableDatabase.rawQuery("SELECT name FROM sqlite_master WHERE name='offline'",null).use {!it.moveToFirst()})
                 store.finish(live.id,true,live.entered+5000)
                 val receipt = store.receipt(live.id)
                 check(receipt.elapsed(now) == 5000L)
@@ -83,7 +87,7 @@ object EquipmentChecks {
                 check(pdf.inputStream().use { it.read(header) } == 4 && String(header) == "%PDF")
                 val next = requireNotNull(store.snapshot(station).next)
                 check(next.name == "乙")
-                store.claim(station,next.id,"乙","second")
+                check(store.claim(station,next.id,"乙","second").granted)
                 val expired = store.snapshot(station,next.end)
                 check(expired.open.isEmpty() && expired.recent.first().state == "到期归还")
                 faces.delete("甲")
@@ -94,11 +98,14 @@ object EquipmentChecks {
                 val sql=store.writableDatabase
                 sql.execSQL("CREATE TABLE training(device TEXT,owner TEXT,PRIMARY KEY(device,owner))")
                 sql.execSQL("INSERT INTO training VALUES('SCAN','obsolete')")
+                sql.execSQL("CREATE TABLE offline(device TEXT PRIMARY KEY)")
+                sql.execSQL("INSERT INTO offline VALUES('SCAN')")
                 sql.version=1
             }
             EquipmentStore(context,db).use {store->
                 check(store.entries().size==2)
                 check(store.readableDatabase.rawQuery("SELECT name FROM sqlite_master WHERE name='training'",null).use {!it.moveToFirst()})
+                check(store.readableDatabase.rawQuery("SELECT name FROM sqlite_master WHERE name='offline'",null).use {!it.moveToFirst()})
                 check(store.receipt(reservation.id).verification!=null)
             }
             // Upgrade an actual v2 history file, preserving a row with no claimed purpose.

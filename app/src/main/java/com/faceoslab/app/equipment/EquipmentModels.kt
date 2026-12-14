@@ -31,7 +31,7 @@ data class Booking(
     }
 }
 data class Board(val people: Map<String,String>,val open: List<Booking>,
-    val recent: List<Booking>,val offline: Boolean,val now: Long) {
+    val recent: List<Booking>,val now: Long) {
     val current get()=open.firstOrNull { it.active }
     val next get()=open.firstOrNull { it.pending && it.eligible(now) && people[it.name]==it.owner }
     fun status(b: Booking)=when {
@@ -39,7 +39,6 @@ data class Board(val people: Map<String,String>,val open: List<Booking>,
         !b.pending -> b.label
         b.end<=now -> "已过期"
         people[b.name]!=b.owner -> "登记已变更"
-        offline -> "设备检修"
         b.start>now -> "未到时段"
         current!=null || b.id!=next?.id -> "排队中"
         else -> "可上机"
@@ -48,7 +47,6 @@ data class Board(val people: Map<String,String>,val open: List<Booking>,
         "可上机" -> "已到时段且排到本人。请完成本次活体与身份核验。"
         "排队中" -> "前方仍有人使用或等待。等待不延长申请截止时间。"
         "未到时段" -> "请在申请时段内，排到本人后刷脸上机。"
-        "设备检修" -> "设备暂停分配。申请保留，等待不会延长截止时间。"
         "登记已变更" -> "人员已删除或重新录入。请取消此申请并重新申请。"
         "使用中" -> "已分配给本次申请。结束使用后请归还设备。"
         "已过期" -> "申请时段已结束。需要使用请重新申请。"

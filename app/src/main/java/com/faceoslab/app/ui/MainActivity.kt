@@ -183,7 +183,6 @@ class MainActivity : ComponentActivity() {
             navigateTo("tasks");refreshTaskMonitor()
         }
         findViewById<Button>(R.id.dispatch_open).setOnClickListener { whenIdle { equipment.comparison() } }
-        findViewById<Button>(R.id.device_management).setOnClickListener { whenIdle { equipment.management() } }
         disk.execute {
             runCatching { history.snapshot() }.onSuccess { rows ->
                 historyRows=rows

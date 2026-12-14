@@ -26,13 +26,11 @@ class StationView(context: Context) : View(context) {
         station=s
         current=board.current
         state=when {
-            board.offline -> "检修中"
             current!=null -> "使用中"
             board.next!=null -> "等待上机"
             else -> "空闲"
         }
         color=when(state) {
-            "检修中" -> 0xffff928a.toInt()
             "使用中" -> 0xff64f6d4.toInt()
             "等待上机" -> 0xffffcc75.toInt()
             else -> 0xff87beff.toInt()

@@ -6,6 +6,8 @@
 
 ## 最新界面
 
+v1.2.2 移除设备检修状态、切换入口及相关限制，设备数据库升级时清理旧检修标记，保留申请和使用记录。AI 服务故障与重连实验继续保留。
+
 v1.2.1 按设备、核验、记录、人员、系统五个入口组织页面，默认设备工作台。移除培训资格，明确上机申请与排队规则，新增申请详情、上机结果、使用与归还页面。核验历史新增用途和关联申请，记录分申请、核验、使用。设备检修与模拟调度移到系统，旧数据兼容保留，见 [操作说明](docs/EQUIPMENT.md)。
 
 v1.2.0 引入三维扫描仪、3D 打印机和数字显微镜的本机模拟设备业务。v1.2.1 在此基础上整理流程并移除培训资格。
@@ -44,7 +46,7 @@ v1.1.1 将实验中心更新为实验工作台和独立对照结果页，使用�
 [GitHub Release 下载新版 APK](https://github.com/jingshu-bot/FaceOsLab/releases/latest)。安装包包含运行所需模型，可直接安装到 Android 手机上。
 
 
-本地 `prebuilt/FaceOsLab-debug.apk` 保留为旧版 v1.1.3。新版请使用构建得到的 `app/build/outputs/apk/debug/app-debug.apk`，或本地归档的 `output/ui/workflow-v121/FaceOsLab-v1.2.1-debug.apk`。连接 USB 调试后运行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。同签名覆盖安装保留数据，卸载或清除数据会删除人员、核验历史和申请。
+本地 `prebuilt/FaceOsLab-debug.apk` 保留为旧版 v1.1.3。新版请使用构建得到的 `app/build/outputs/apk/debug/app-debug.apk`，或本地归档的 `output/ui/workflow-v122/FaceOsLab-v1.2.2-debug.apk`。连接 USB 调试后运行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。同签名覆盖安装保留数据，卸载或清除数据会删除人员、核验历史和申请。
 
 ## 1 Windows 打开与运行
 

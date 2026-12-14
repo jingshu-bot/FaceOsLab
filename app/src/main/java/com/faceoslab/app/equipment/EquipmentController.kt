@@ -202,8 +202,8 @@ class EquipmentController(
             val card=block()
             val top=row()
             top.addView(text(s.title,18,ink,true),weight())
-            top.addView(text(if(board==null)"读取中" else if(board.offline)"检修中" else if(board.current!=null)"使用中" else "空闲",
-                13,if(board?.offline==true)amber else green,true))
+            top.addView(text(if(board==null)"读取中" else if(board.current!=null)"使用中" else "空闲",
+                13,green,true))
             card.addView(top);card.space(5)
             card.addView(text(s.code+" · "+s.sample,12,muted))
             if(s==Station.SCAN && board!=null) {
@@ -212,7 +212,7 @@ class EquipmentController(
             }
             card.space(8)
             card.addView(text(board?.current?.let {"当前使用："+it.name+" · 截止 "+it.slot.substringAfter(" — ")}
-                ?: if(board?.offline==true)"暂停申请和分配" else "可选择时段申请，同一设备按序分配",12,muted))
+                ?: "可选择时段申请，同一设备按序分配",12,muted))
             card.action("查看设备与申请 →",s==Station.SCAN){device(s)}
         }
         content.space(12)
@@ -227,10 +227,9 @@ class EquipmentController(
         val rule=block()
         rule.addView(text("使用规则",16,ink,true));rule.space(6)
         rule.addView(text("同一设备每次只分配给一人。按申请开始时间排序，同时间先提交者优先。等待不延长截止时间，申请成功不保证获得使用权。",12,muted))
-        rule.action(if(board.people.isEmpty())"先录入人员" else if(board.offline)"设备检修中" else "提交上机申请",true) {
+        rule.action(if(board.people.isEmpty())"先录入人员" else "提交上机申请",true) {
             if(board.people.isEmpty())navigate("people") else reserve(board)
         }
-        if(board.offline && board.people.isNotEmpty())(rule.getChildAt(rule.childCount-1) as Button).isEnabled=false
         content.space(18)
         content.addView(text("当前使用与排队 · "+board.open.size,17,ink,true))
         if(board.open.isEmpty())block().addView(text("暂无申请。提交后可在「记录 → 申请」查看。",13,muted))
@@ -326,7 +325,6 @@ class EquipmentController(
             .setPositiveButton("确认"){_,_->action()}.setNegativeButton("取消",null).show()
     }
     private fun reserve(board: Board) {
-        if(board.offline){message="设备检修中";render();return}
         val names=board.people.keys.sorted()
         val box=column().apply {setPadding(dp(22),dp(8),dp(22),dp(12))}
         fun pick(label: String,options: List<String>)=Spinner(activity).apply {
@@ -402,23 +400,6 @@ class EquipmentController(
         }
         recordBox.space(12);recordBox.addView(text("展示最近 500 条申请。使用单从具体已归还记录导出。",11,muted))
         scroll.post {if(category==recordCategory && query==recordQuery)scroll.scrollTo(0,oldY)}
-    }
-    fun management() {
-        val box=column().apply {setPadding(dp(22),dp(8),dp(22),dp(16))}
-        box.addView(text("本机模拟设备管理",16,ink,true))
-        box.addView(text("使用中的设备须先归还。检修期间暂停新申请及分配。",12,muted))
-        for(s in Station.entries) {
-            box.space(10)
-            box.addView(button(s.title+" · 检修 / 恢复") {
-                work({snapshot(s)}) {value->
-                    val b=value as Board
-                    confirm(if(b.offline)"恢复设备" else "设为检修",s.title) {
-                        work({maintenance(s,!b.offline)}) {message=it as String}
-                    }
-                }
-            })
-        }
-        AlertDialog.Builder(activity).setTitle("故障与设备管理").setView(box).setPositiveButton("关闭",null).show()
     }
     fun comparison() {
         val box=column().apply {setPadding(dp(22),dp(8),dp(22),dp(18))}

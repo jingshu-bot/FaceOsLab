@@ -52,7 +52,6 @@
     <Button android:id="@+id/crash" style="@style/GlassSecondaryButton" android:text="故障实验 · 观察 AI 服务重连" android:layout_width="match_parent" android:background="@drawable/fol_btn_danger" android:textColor="@color/fol_danger" android:textSize="12sp" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="仅调试版本可用" android:textSize="10sp" android:textColor="@color/fol_secondary" android:layout_marginTop="6dp" android:layout_gravity="center_horizontal" />
     <Button android:id="@+id/dispatch_open" style="@style/GlassSecondaryButton" android:text="设备调度对照 · 四种算法" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
-    <Button android:id="@+id/device_management" style="@style/GlassSecondaryButton" android:text="设备管理 · 检修与恢复" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
     <Button android:id="@+id/demo_cases" style="@style/GlassSecondaryButton" android:text="演示与验收指南" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
   </LinearLayout>
 </ScrollView>

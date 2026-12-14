@@ -48,13 +48,15 @@ object OrganizationChecks {
                 listOf(R.id.nav_home,R.id.nav_verify,R.id.nav_records,R.id.nav_people,R.id.nav_system)
                     .forEach {check(screen.findViewById<Button>(it).isShown)}
                 check(descendants(screen.findViewById(R.id.equipmentPage)).filterIsInstance<TextView>()
-                    .none {it.text.contains("培训")})
+                    .none {it.text.contains("培训") || it.text.contains("检修")})
             }
             tap(R.id.nav_people);onUi {check(current()=="people")}
             tap(R.id.nav_system);onUi {
                 check(current()=="system")
-                listOf(R.id.task_monitor_open,R.id.experiment_open,R.id.dispatch_open,R.id.device_management,R.id.demo_cases)
+                listOf(R.id.task_monitor_open,R.id.experiment_open,R.id.dispatch_open,R.id.crash,R.id.demo_cases)
                     .forEach {check(screen.findViewById<View>(it)!=null)}
+                check(descendants(screen.findViewById(R.id.systemPage)).filterIsInstance<TextView>()
+                    .none {it.text.contains("检修")})
             }
             tap(R.id.nav_records);tap(R.id.records_applications)
             onUi {check(screen.findViewById<View>(R.id.equipment_records).isShown)}

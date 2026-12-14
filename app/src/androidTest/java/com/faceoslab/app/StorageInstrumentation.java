@@ -34,13 +34,13 @@ public class StorageInstrumentation extends Instrumentation {
         try {
             if("organization".equals(phase)) {
                 OrganizationChecks.INSTANCE.run(this);
-                answer.putString("stream","PASS: five tabs, default equipment page, application return, standalone start/cancel, equipment start/cancel, no training UI and record categories. No successful inference simulated.");
+                answer.putString("stream","PASS: five tabs, default equipment page, application return, standalone and equipment start/cancel, no training or maintenance UI, AI fault experiment retained and record categories. No successful inference simulated.");
                 finish(Activity.RESULT_OK,answer);
                 return;
             }
             if("equipment".equals(phase)) {
                 EquipmentChecks.INSTANCE.run(getTargetContext());
-                answer.putString("stream","PASS: applications, no training requirement, identity mismatch, concurrent claims, restart, expiry, PDF, equipment and history migrations");
+                answer.putString("stream","PASS: applications, identity mismatch, concurrent claims, restart, expiry, PDF, v1/v2 migration removes offline flags without losing active, queued or returned sessions, history migration");
                 finish(Activity.RESULT_OK,answer);
                 return;
             }
