@@ -8,6 +8,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.faceoslab.app.BuildConfig
+import com.faceoslab.app.experiment.Course
 import com.faceoslab.app.data.PersonAvatar
 import com.faceoslab.app.equipment.Booking
 import com.faceoslab.app.perf.TaskArchive
@@ -104,11 +105,7 @@ class ReportWriter(private val context: Context,private val title: String,privat
         val success=r.getBoolean("passed") && r.getString("decision")=="passed"
         val name=if(success)r.getString("note").orEmpty().ifBlank {"姓名未记录"} else "身份未确认"
         val d=details(r);val width=if(options.avatars) 420f else 499f;val x=if(options.avatars) 128f else 47f
-        val use=when(r.getString("purpose")) {
-            "equipment" -> "设备上机 · 申请 A-"+r.getLong("booking_id")
-            "standalone" -> "独立身份核验"
-            else -> "用途未记录"
-        }
+        val use=com.faceoslab.app.equipment.purposeLabel(r.getString("purpose"),r.getLong("booking_id"))
         val lines= mutableListOf(name,result(r),"核验时间  "+date(r.getLong("recorded_at_ms")),"用途  "+use,"整轮耗时 "+metric(r,"round_ms"," ms")+" · 一致帧 "+(if(d.has("valid_frames")) "${d.optInt("valid_frames")}/3" else "未记录"))
         val heights=lines.mapIndexed {i,s ->layout(s,if(i==0)if(large)18f else 12f else 9f,ink,i==0,width).height}
         val h=maxOf(if(options.avatars) 104f else 86f,heights.sum()+40f)
@@ -182,6 +179,33 @@ class ReportWriter(private val context: Context,private val title: String,privat
         resultCard(record,true)
         if(options.avatars) paragraph("头像取自导出时的同名录入资料。",9f,muted)
         recordDetails(record,1)
+    }
+    fun course() {
+        val data=context.getSharedPreferences("camera_course",0).all
+        val groups=Course.values().associateWith {c->(data[c.name] as? String)?.let {JSONObject(it)}}
+        section("前摄实验总览")
+        paragraph("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}  ·  Android ${android.os.Build.VERSION.RELEASE}")
+        paragraph("每轮预热至少 5 秒。每组展示最近一次采集，自动交替配置。单核 CPU 为 100%，内存采用进程 PSS 合计值。")
+        groups.forEach { (c,g)->
+            tableRow(listOf(c.title,c.labels.joinToString(" / "),c.summary(Course.runs(g))),listOf(125f,165f,237f))
+        }
+        paragraph("完整分析按身份结果更新界面的帧数统计。每轮独立计算 P95，再按配置取均值。无样本显示横线。相机输入会变化，未控制样本的测试仅作观察。")
+        paragraph("需另附系统调度轨迹和固定样本的精度验证。下列 CSV 保存在本应用的外部文件目录。",10f,muted)
+        groups.forEach { (c,g)->
+            if(g==null)return@forEach
+            val runs=Course.runs(g)
+            newPage();section(c.title+"   ·   "+date(g.getLong("time")))
+            paragraph("版本 ${g.optString("version")}   ·   "+c.summary(runs))
+            val widths=if(c.labels.size==1)listOf(265f,262f) else listOf(205f,161f,161f)
+            c.comparison(runs).forEachIndexed {i,row->tableRow(row,widths,i==0)}
+            runs.forEachIndexed {i,r->
+                paragraph("第 ${i+1} 轮  ·  ${r.getString("config")}  ·  ${num(r.getDouble("seconds"))} s  ·  检测 ${r.getInt("detected")} 帧  ·  完整 ${r.getInt("full")} 帧  ·  ${r.getString("file")}",8f,muted)
+                r.optJSONObject("task")?.let { t->
+                    val task=TaskArchive.decode(t)
+                    paragraph("第 ${task.key.seq} 帧   "+TaskTiming.segments(task).joinToString(" → ") {s->s.label+" "+num(s.ms)+" ms"},9f)
+                }
+            }
+        }
     }
     fun experiments(runs: List<JSONObject>) {
         require(runs.isNotEmpty()) {"没有可导出的实验"}

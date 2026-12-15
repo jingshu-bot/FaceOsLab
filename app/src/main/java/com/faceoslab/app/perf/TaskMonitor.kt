@@ -22,7 +22,9 @@ class TaskMonitor(private val limit: Int = 160) {
             spans.any { it.stage=="detect" && it.state==State.QUEUED } -> "等待检测"
             else -> "传输与衔接"
         }
-        val elapsedMs get()=((ended ?: last)-arrival).coerceAtLeast(0)/1e6
+        val uiAt get()=marks.firstOrNull { it.kind=="display" }?.at
+        val finish get()=maxOf(ended ?: last,uiAt ?: 0)
+        val elapsedMs get()=(finish-arrival).coerceAtLeast(0)/1e6
     }
     data class Snapshot(val epoch: Long,val observing: Boolean,val tasks: List<Task>,val received: Long,
         val completed: Long,val dropped: Long,val expired: Long,val errors: Long) {
@@ -104,7 +106,7 @@ class TaskMonitor(private val limit: Int = 160) {
         val stages=listOf("detect","live","recog")
         private val lifecycle=setOf("queued","running","released","rejected")
         private val kinds=(stages.flatMap { stage -> lifecycle.map { "${stage}_$it" } }+listOf(
-            "frame_arrival","detect_post","detect_start","detect_end","task_end","client_drop","detect_drop",
+            "frame_arrival","display","detect_post","detect_start","detect_end","task_end","client_drop","detect_drop",
             "ipc_send","ipc_receive","live_post","live_start","live_pass","live_fail","recog_post",
             "recog_start","recog_model_end","recognized","enrollment_progress","timeout","busy","error")).toSet()
     }

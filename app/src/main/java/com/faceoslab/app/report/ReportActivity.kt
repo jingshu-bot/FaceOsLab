@@ -92,9 +92,11 @@ class ReportActivity: ComponentActivity() {
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) {view,insets -> val sys=insets.getInsets(WindowInsetsCompat.Type.systemBars());view.setPadding(sys.left,sys.top,sys.right,sys.bottom);insets}
         content.addView(button("‹ 返回") {finish()},LinearLayout.LayoutParams(dp(82),-2))
-        content.addView(label(if(kind=="equipment") "设备使用单" else if(kind=="experiment") "导出实验报告" else if(singleId!=null) "单次核验详情单" else "导出核验报告",23f));gap(6)
-        content.addView(label("选择内容 → 生成 A4 预览 → 保存或分享",12f));gap()
-        if(kind=="equipment") {
+        content.addView(label(if(kind=="course") "综合实验报告" else if(kind=="equipment") "设备使用单" else if(kind=="experiment") "导出实验报告" else if(singleId!=null) "单次核验详情单" else "导出核验报告",23f));gap(6)
+        content.addView(label("生成 A4 预览 → 保存或分享",12f));gap()
+        if(kind=="course") {
+            content.addView(label("汇总六组最近的前摄实验，附每轮配置和原始文件名。缺少的样本会标注待采集。",12f))
+        } else if(kind=="equipment") {
             content.addView(label("本机模拟设备 · 申请、核验、使用时段与归还结果",12f))
         } else if(kind=="experiment") {
             content.addView(label("只导出选定实验轮次，使用同一批已保存的数据。不会包含其他组或未完成轮次。",12f))
@@ -124,7 +126,8 @@ class ReportActivity: ComponentActivity() {
         timelines=option("附任务时间线",R.id.report_timelines,false).apply {visibility=if(kind=="experiment")View.GONE else View.VISIBLE}
         avatars=option("显示录入头像",R.id.report_avatars,kind!="experiment").apply {visibility=if(kind=="experiment")View.GONE else View.VISIBLE}
         if(kind=="equipment") listOf(charts,details).forEach { it.visibility=View.GONE }
-        if(kind!="experiment")content.addView(label("核验明细包含姓名、完整时间和结果。头像取导出时可用的录入资料，不是本次抓拍；身份未确认时使用默认图标。",11f))
+        if(kind=="course") listOf(charts,details,timelines,avatars).forEach {it.visibility=View.GONE}
+        if(kind!="experiment" && kind!="course")content.addView(label("核验明细包含姓名、完整时间和结果。头像取导出时可用的录入资料，不是本次抓拍；身份未确认时使用默认图标。",11f))
         gap();generate=button("生成报告预览",R.id.report_generate,true) {build()};content.addView(generate,LinearLayout.LayoutParams(-1,-2))
         note=label("尚未生成报告。所有内容来自本机实际记录。",12f).apply {id=R.id.report_note};gap(8);content.addView(note)
         gap();pageLabel=label("报告预览",15f).apply {gravity=Gravity.CENTER;id=R.id.report_page};content.addView(pageLabel)
@@ -181,7 +184,9 @@ class ReportActivity: ComponentActivity() {
         val request=++token;busy(true);note.text="正在读取完整数据并生成 PDF……";file=null
         io.execute {
             val result=runCatching {
-                if(kind=="equipment") {
+                if(kind=="course") {
+                    ReportWriter(applicationContext,"操作系统综合实验报告","前摄实测",options).use {it.course();it.save()}
+                } else if(kind=="equipment") {
                     val (booking,includeAvatar)=EquipmentStore(applicationContext).use {
                         val b=it.receipt(intent.getLongExtra("booking",-1))
                         b to (options.avatars && it.roster()[b.name]==b.owner)

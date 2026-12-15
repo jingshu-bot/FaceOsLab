@@ -40,6 +40,11 @@ class VerificationHistory @JvmOverloads constructor(context: Context,file: Strin
             if(it == -1L && !contains(id)) error("核验记录保存失败")
         }
     }
+    fun linkApplication(record: String,id: Long) {
+        val values=ContentValues().apply { put("booking_id",id) }
+        check(writableDatabase.update("decisions",values,
+            "id=? AND passed=1 AND booking_id IS NULL AND purpose IN ('immediate','apply')",arrayOf(record))==1)
+    }
     private fun contains(id: String) = readableDatabase.rawQuery("SELECT id FROM decisions WHERE id=?",arrayOf(id)).use { it.moveToFirst() }
     fun snapshot(limit: Int=500): List<Bundle> = readRows(readableDatabase.rawQuery(
         "SELECT * FROM (SELECT rowid AS position,* FROM decisions ORDER BY recorded_at_ms DESC,rowid DESC LIMIT ?) ORDER BY recorded_at_ms,position",

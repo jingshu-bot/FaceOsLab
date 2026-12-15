@@ -53,7 +53,7 @@ object OrganizationChecks {
             tap(R.id.nav_people);onUi {check(current()=="people")}
             tap(R.id.nav_system);onUi {
                 check(current()=="system")
-                listOf(R.id.task_monitor_open,R.id.experiment_open,R.id.dispatch_open,R.id.crash,R.id.demo_cases)
+                listOf(R.id.task_monitor_open,R.id.experiment_open,R.id.dispatch_open,R.id.resource_open,R.id.queue_demo,R.id.crash,R.id.demo_cases)
                     .forEach {check(screen.findViewById<View>(it)!=null)}
                 check(descendants(screen.findViewById(R.id.systemPage)).filterIsInstance<TextView>()
                     .none {it.text.contains("检修")})
@@ -65,7 +65,7 @@ object OrganizationChecks {
             onUi {
                 check(current()=="equipment")
                 check(descendants(screen.findViewById(R.id.equipmentPage)).filterIsInstance<TextView>()
-                    .any {it.text=="上机申请"})
+                    .any {it.text=="到号提醒"})
             }
             onUi {(field("equipment") as EquipmentController).back()}
             SystemClock.sleep(300);onUi {check(current()=="records")}
@@ -107,6 +107,38 @@ object OrganizationChecks {
                 check(it.get(application)?.pending==true)
                 check(it.snapshot(Station.SCAN).current==null)
             }
+            // Leave a SCAN application, select PRINT and let both asynchronous snapshots finish.
+            fun equipmentButtons()=descendants(screen.findViewById(R.id.equipmentPage)).filterIsInstance<Button>()
+            fun press(label: String,index: Int=0) {
+                onUi {
+                    val item=equipmentButtons().filter {it.text.toString()==label}[index]
+                    check(item.isEnabled && item.performClick())
+                }
+                SystemClock.sleep(800)
+            }
+            onUi {(field("equipment") as EquipmentController).back()}
+            SystemClock.sleep(500)
+            tap(R.id.nav_home)
+            onUi {
+                val printer=descendants(screen.findViewById(R.id.equipmentPage)).single {
+                    it.contentDescription?.startsWith("3D 打印机 · ")==true
+                }
+                check(printer.performClick())
+            }
+            press("设备详情")
+            onUi {check((field("equipment") as EquipmentController).station==Station.PRINT)}
+            press("立即刷脸使用")
+            onUi {
+                check(current()=="verify")
+                check(screen.findViewById<TextView>(R.id.verify_context).text.contains("3D 打印机"))
+            }
+            tap(R.id.stop_recognition)
+            onUi {check(current()=="equipment" && (field("equipment") as EquipmentController).station==Station.PRINT)}
+            press("排队或稍后使用")
+            onUi {check(current()=="verify")}
+            tap(R.id.stop_recognition)
+            check(VerificationHistory(context).use {it.count()}==before)
+            check(EquipmentStore(context).use {it.snapshot(Station.PRINT).open.isEmpty()})
             tap(R.id.nav_records);tap(R.id.records_usage)
             onUi {
                 check(screen.findViewById<View>(R.id.equipment_records).isShown)

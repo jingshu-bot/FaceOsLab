@@ -52,7 +52,7 @@ class AiEngine(private val context: Context, private val config: LabConfig) : Au
                     putDouble("score",score.toDouble());putLong("start_ns",start);putLong("done_ns",end)
                     putLong("recv_ns",receive);putDouble("stage_ms",(end-start)/1e6)
                 })
-                if(!passed) return@liveTask
+                if(!passed || (req.getBoolean("probe") && com.faceoslab.app.BuildConfig.DEBUG)) return@liveTask
                 if(!valid(req)) { emit(event(req,"timeout","活体完成但请求已过期"));return@liveTask }
                 emit(event(req,"recog_post"))
                 if(!recogPool.submit({ state -> emit(event(req,"recog_$state")) }) recogTask@ {
@@ -106,7 +106,11 @@ class AiEngine(private val context: Context, private val config: LabConfig) : Au
     fun status(emit: (Bundle) -> Unit) {
         if(!open.get()) return
         runCatching { control.execute {
-            emit(Events.make(0,0,"status", "${ProcInfo.summary()}\nready=$ready error=$error\n${livePool.snapshot()}\n${recogPool.snapshot()}\n模板=${store.names().joinToString("、")}"))
+            val sample=ProcInfo.read()
+            emit(Events.make(0,0,"status", "${sample.description()}\nready=$ready error=$error\n${livePool.snapshot()}\n${recogPool.snapshot()}\n模板=${store.names().joinToString("、")}").apply {
+                putBoolean("ready",ready);putLong("cpu_ms",sample.cpu);putInt("pss_kb",sample.pss)
+                putLong("sample_ns",sample.at)
+            })
         } }
     }
     fun delete(name: String, emit: (Bundle) -> Unit) {

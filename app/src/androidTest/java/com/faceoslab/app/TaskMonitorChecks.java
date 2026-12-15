@@ -46,7 +46,7 @@ final class TaskMonitorChecks {
         test.runOnMainSync(() -> {
             main.removeCallbacks(tick);
             ((Button)a.findViewById(R.id.task_monitor_open)).performClick();
-            ui.refresh(m.snapshot(),new LabConfig(),true,"已连接");
+            ui.refresh(m.snapshot(),new LabConfig(),true,"已连接","等待采样");
             check(m.snapshot().getRunning()==3,"Three stages not observed concurrently");
             check(m.snapshot().getWaiting()==1,"Queued stage not observed");
             check(contains(a.findViewById(R.id.tasks_content),"等待 #131"),"Queued task missing from UI");
@@ -62,12 +62,12 @@ final class TaskMonitorChecks {
             ((androidx.activity.ComponentActivity)a).getOnBackPressedDispatcher().onBackPressed();
             ((Button)a.findViewById(R.id.tasks_freeze)).performClick();
             e(m,131,"timeout",1600);e(m,130,"timeout",1600);
-            ui.refresh(m.snapshot(),new LabConfig(),true,"已连接");
+            ui.refresh(m.snapshot(),new LabConfig(),true,"已连接","等待采样");
             check(!contains(a.findViewById(R.id.tasks_content),"请求已过期"),"Frozen display changed");
             ((Button)a.findViewById(R.id.tasks_freeze)).performClick();
-            ui.refresh(m.snapshot(),new LabConfig(),true,"已连接");
+            ui.refresh(m.snapshot(),new LabConfig(),true,"已连接","等待采样");
             check(contains(a.findViewById(R.id.tasks_content),"已超时，仍在执行"),"Timeout incorrectly hid active execution");
-            m.end(3_000_000_000L);ui.refresh(m.snapshot(),new LabConfig(),false,"已连接");
+            m.end(3_000_000_000L);ui.refresh(m.snapshot(),new LabConfig(),false,"已连接","等待采样");
             check(m.snapshot().getRunning()==0,"Stopped observation still shown active");
             check(contains(a.findViewById(R.id.tasks_content),"采集已停止"),"Stop state missing");
             a.finish();

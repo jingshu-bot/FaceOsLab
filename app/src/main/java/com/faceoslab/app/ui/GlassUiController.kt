@@ -189,7 +189,7 @@ class GlassUiController(
                 else if(decision=="live_failed") "本轮未能确认活体，请重新核验"
                 else "未在规定时间内完成采集"
             val date=SimpleDateFormat("MM-dd HH:mm:ss",Locale.CHINA).format(Date(it.getLong("recorded_at_ms")))
-            val use=when(it.getString("purpose")) {"equipment"->"设备上机";"standalone"->"独立核验";else->"用途未记录"}
+            val use=com.faceoslab.app.equipment.purposeLabel(it.getString("purpose"),it.getLong("booking_id"))
             Decision(name,"$date · $use\n$description",passed,it.getString("record_id").orEmpty(),it.getString("note").orEmpty())
         }.distinctBy { it.recordId }.toList()
     }

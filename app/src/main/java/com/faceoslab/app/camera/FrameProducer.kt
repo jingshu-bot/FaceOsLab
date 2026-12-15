@@ -34,7 +34,14 @@ class FrameProducer(private val context: Context, private val config: LabConfig,
         val now=Events.now();val seq=sequence.incrementAndGet()
         var owned: Bitmap?=null
         try {
-            if(!open.get() || detector==null || now-last<config.intervalMs*1000000) { skipped.incrementAndGet();return }
+            if(!open.get()) return
+            if(detector==null || now-last<config.intervalMs*1000000) {
+                skipped.incrementAndGet()
+                event(Events.make(seq,epoch,if(detector==null) "model_wait" else "sample_skip").apply {
+                    putLong("frame_ns",now);putLong("sensor_ns",image.imageInfo.timestamp)
+                })
+                return
+            }
             last=now
             event(Events.make(seq,epoch,"frame_arrival").apply { putLong("frame_ns",now);putLong("sensor_ns",image.imageInfo.timestamp) })
             val raw=image.toBitmap();val rect=image.cropRect

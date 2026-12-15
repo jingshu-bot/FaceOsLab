@@ -23,6 +23,7 @@ class TaskMonitorController(private val activity: ComponentActivity,private val 
     private val green=Color.rgb(50,166,133);private val amber=Color.rgb(187,126,39)
     private val overview=activity.findViewById<LinearLayout>(R.id.tasks_content)
     private val detail=activity.findViewById<LinearLayout>(R.id.task_detail_content)
+    private lateinit var performance: TextView
     private lateinit var state: TextView
     private lateinit var connection: TextView
     private lateinit var running: TextView
@@ -77,6 +78,8 @@ class TaskMonitorController(private val activity: ComponentActivity,private val 
         val summary=card(overview)
         state=label("采集已停止",16f,ink,true).apply { id=R.id.task_capture_state };summary.addView(state)
         connection=label("等待服务连接",11f,muted);summary.addView(connection);gap(summary,12)
+        performance=label("",13f,purple,true).apply {setLineSpacing(dp(5).toFloat(),1f)}
+        summary.addView(performance);gap(summary,12)
         val counts=LinearLayout(activity)
         fun count(title: String): TextView {
             val box=column();val value=label("0",27f,purple,true);box.addView(value);box.addView(label(title,11f,muted))
@@ -118,7 +121,8 @@ class TaskMonitorController(private val activity: ComponentActivity,private val 
         overview.addView(label("正常结束包含仅检测、活体未通过与识别完成，均不等于整轮核验通过。监控保留最近 160 帧；停止后仅保留观察快照，后台任务自然退出。",10f,muted))
         renderDetail(null)
     }
-    fun refresh(snapshot: TaskMonitor.Snapshot,config: LabConfig,capturing: Boolean,service: String) {
+    fun refresh(snapshot: TaskMonitor.Snapshot,config: LabConfig,capturing: Boolean,service: String,readings:String) {
+        if(!frozen)set(performance,readings)
         latest=snapshot;dual=config.dual
         set(state,if(frozen) "显示已暂停 · 核验状态见下方" else if(capturing) "● 核验采集中" else "采集已停止")
         set(connection,"${if(config.dual) "双进程" else "单进程"} · $service · "+if(capturing) "相机运行中" else "相机已关闭")
@@ -177,11 +181,14 @@ class TaskMonitorController(private val activity: ComponentActivity,private val 
         val summary=card(detail)
         summary.addView(label(task.label,15f,green,true))
         summary.addView(label(format(task.elapsedMs),31f,purple,true))
-        summary.addView(label(if(task.ended==null) "采集回调至最近观测事件，尚未结束" else "采集回调至本帧任务结束",11f,muted))
+        summary.addView(label(if(task.ended==null) "采集回调至最近观测事件，尚未结束" else if(task.uiAt!=null)"采集回调至界面更新" else "采集回调至本帧任务结束",11f,muted))
         val segments=TaskTiming.segments(task)
         val wait=segments.filter { it.type=="wait" }.sumOf { it.ms }
         summary.addView(label("已测排队 "+format(wait),14f,amber,true))
         if(!task.observed) summary.addView(label("采集观察已结束；未收到结束事件不代表推理已取消。",11f,muted))
+        segments.filter {it.type !in setOf("gap","wait")}.maxByOrNull {it.ms}?.let {
+            summary.addView(label("耗时最长的已测环节  ·  ${it.label}  ${format(it.ms)}",12f,purple,true))
+        }
         gap(detail,10);detail.addView(label("处理时间线",18f,ink,true))
         detail.addView(label("只展示已观测区间；灰色表示转换、衔接或未细分时间。",11f,muted));gap(detail,12)
         detail.addView(Timeline(segments),LinearLayout.LayoutParams(-1,dp(22)))

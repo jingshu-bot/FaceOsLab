@@ -12,7 +12,7 @@ def percentile(values, p):
     return values[max(0, math.ceil(len(values)*p)-1)]
 
 
-def summarize(paths, warmup=5):
+def summarize(paths, warmup=0):
     report=[]
     for path in paths:
         rows=list(csv.DictReader(path.open(encoding='utf-8-sig',newline='')))
@@ -20,12 +20,29 @@ def summarize(paths, warmup=5):
         for row in rows:
             groups[(row['config'],row.get('epoch','0'))].append(row)
         for (config, epoch), events in groups.items():
-            display=[e for e in events if e['event']=='display' and e['e2e_ms']][warmup:]
+            start=next((int(e['t_ns']) for e in events if e['event']=='window_start'),None)
+            stop=next((int(e['t_ns']) for e in events if e['event']=='window_end'),None)
+            if start is not None:
+                events=[e for e in events if int(e['frame_ns'] or e['t_ns'])>=start and (stop is None or int(e['t_ns'])<=stop)]
+            display=list({e['seq']:e for e in events if e['event']=='display' and e['e2e_ms']}.values())[warmup:]
             lat=[float(e['e2e_ms']) for e in display]
             record={'file':str(path),'config':config,'epoch':epoch,'n':len(lat),'warmup_discarded':warmup}
             if lat:
-                delta=(int(display[-1]['t_ns'])-int(display[0]['t_ns']))/1e9
-                record.update(mean_ms=statistics.mean(lat),p50_ms=percentile(lat,.5),p95_ms=percentile(lat,.95),effective_fps=(len(lat)-1)/delta if delta>0 else None)
+                record.update(mean_ms=statistics.mean(lat),p50_ms=percentile(lat,.5),p95_ms=percentile(lat,.95))
+            # A terminal decision alone does not define a sampling window.
+            seconds=(stop-start)/1e9 if start and stop and stop>start else None
+            detected={e['seq'] for e in events if e['event']=='detect_end'}
+            full={e['seq'] for e in events if e['event']=='display' and e['e2e_ms']}
+            record.update(window_s=seconds,detect_fps=len(detected)/seconds if seconds else None,
+                          effective_fps=len(full)/seconds if seconds else None,
+                          sample_skips=sum(e['event']=='sample_skip' for e in events),
+                          waiting_for_model=sum(e['event']=='model_wait' for e in events))
+            samples=[e for e in events if e['event']=='resources']
+            cpu=[float(e['cpu_pct']) for e in samples if e.get('cpu_pct')]
+            if samples:
+                record.update(cpu_pct=statistics.mean(cpu) if cpu else None,
+                              peak_pss_mb=max(int(e['pss_kb']) for e in samples)/1024,
+                              slow_frames=int(samples[-1]['slow_frames']),ui_frames=int(samples[-1]['ui_frames']))
             for stage,event in [('detect','detect_end'),('live','live_pass'),('recog','recognized')]:
                 values=[float(e['stage_ms']) for e in events if e['event'] in ((event,'live_fail') if stage=='live' else (event,)) and e['stage_ms']][warmup:]
                 record[stage]={'n':len(values),'mean_ms':statistics.mean(values) if values else None,'p50_ms':percentile(values,.5),'p95_ms':percentile(values,.95)}
@@ -55,7 +72,7 @@ def summarize(paths, warmup=5):
 
 
 def main():
-    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('path',type=Path);ap.add_argument('--warmup',type=int,default=5)
+    ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('path',type=Path);ap.add_argument('--warmup',type=int,default=0)
     args=ap.parse_args()
     if args.warmup<0: ap.error('warmup must be >= 0')
     paths=sorted(args.path.glob('*.csv')) if args.path.is_dir() else [args.path]

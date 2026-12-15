@@ -32,6 +32,18 @@ public class StorageInstrumentation extends Instrumentation {
     @Override public void onStart() {
         Bundle answer=new Bundle();
         try {
+            if("enrollment".equals(phase)) {
+                EnrollmentChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: consent, blank name, duplicate retry, arrows, completion and verify handoff. Synthetic events, no verification records.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("device_ui".equals(phase)) {
+                EquipmentPageChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: station selection, registration, active, called, scheduling, receipt, application records. Local fixtures only.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
             if("organization".equals(phase)) {
                 OrganizationChecks.INSTANCE.run(this);
                 answer.putString("stream","PASS: five tabs, default equipment page, application return, standalone and equipment start/cancel, no training or maintenance UI, AI fault experiment retained and record categories. No successful inference simulated.");

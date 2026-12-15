@@ -8,6 +8,7 @@ import com.faceoslab.app.data.VerificationHistory
 import com.faceoslab.app.equipment.EquipmentStore
 import com.faceoslab.app.equipment.ClaimResult
 import com.faceoslab.app.equipment.Station
+import com.faceoslab.app.equipment.Dispatch
 import com.faceoslab.app.report.ReportOptions
 import com.faceoslab.app.report.ReportWriter
 import java.io.File
@@ -69,7 +70,8 @@ object EquipmentChecks {
                 check(live.id == reservation.id)
                 check(store.snapshot(station).open.size==2)
                 check(store.readableDatabase.rawQuery("SELECT name FROM sqlite_master WHERE name='offline'",null).use {!it.moveToFirst()})
-                store.finish(live.id,true,live.entered+5000)
+                check(runCatching {store.finish(live.id,true,"乙",live.entered+2000)}.isFailure)
+                store.finish(live.id,true,"甲",live.entered+5000)
                 val receipt = store.receipt(live.id)
                 check(receipt.elapsed(now) == 5000L)
                 val row = Bundle().apply {
@@ -108,6 +110,57 @@ object EquipmentChecks {
                 check(store.readableDatabase.rawQuery("SELECT name FROM sqlite_master WHERE name='offline'",null).use {!it.moveToFirst()})
                 check(store.receipt(reservation.id).verification!=null)
             }
+            // Actual pre-scheduler schema, including a future booking and more than 500 unrelated rows.
+            val legacy="legacy-$token.db"
+            try {
+                val owner=EquipmentStore(context,db).use {it.roster().getValue("甲")}
+                context.openOrCreateDatabase(legacy,Context.MODE_PRIVATE,null).use {sql->
+                    sql.execSQL("""CREATE TABLE booking(id INTEGER PRIMARY KEY,device TEXT NOT NULL,name TEXT NOT NULL,
+                        owner TEXT NOT NULL,starts INTEGER NOT NULL,ends INTEGER NOT NULL,state TEXT NOT NULL,
+                        entered INTEGER DEFAULT 0,returned INTEGER DEFAULT 0,verification TEXT UNIQUE)""")
+                    sql.execSQL("CREATE UNIQUE INDEX one_session ON booking(device) WHERE state='使用中'")
+                    sql.execSQL("INSERT INTO booking VALUES(1,'PRINT','老用户','old',1,10,'已归还',2,9,'old')")
+                    sql.execSQL("""WITH RECURSIVE ids(i) AS (SELECT 2 UNION ALL SELECT i+1 FROM ids WHERE i<505)
+                        INSERT INTO booking(id,device,name,owner,starts,ends,state)
+                        SELECT i,'PRINT','旧申请','old',i,i+1,'已取消' FROM ids""")
+                    sql.execSQL("INSERT INTO booking(device,name,owner,starts,ends,state) VALUES('SCAN','甲',?,?,?,'已预约')",
+                        arrayOf(owner,now+1000,now+900000))
+                    sql.version=3
+                }
+                check(faces.enroll("丙",FloatArray(512){0.4f}))
+                check(faces.enroll("公开样例 · 测试",FloatArray(512){0.5f}))
+                EquipmentStore(context,legacy).use {store->
+                    val people=store.roster()
+                    check("公开样例 · 测试" !in people)
+                    check(store.entries(now,true).single().name=="老用户")
+                    check(store.entries(now,false,"老用户").single().id==1L)
+                    check(store.entries(now,false,"B-02",16).last().id==1L)
+                    check(store.snapshot(station,now).next==null)
+                    val b=store.reserve(station,"乙",people.getValue("乙"),0,15,now,immediateRecord="direct")
+                    check(b.active && b.entered==now && b.verification=="direct")
+                    check(runCatching {store.reserve(station,"丙",people.getValue("丙"),0,15,now,immediateRecord="busy")}.isFailure)
+                    val c=store.reserve(station,"丙",people.getValue("丙"),0,30,now+2000,priority=3)
+                    check(store.snapshot(station,now+2000).next?.name=="甲")
+                    store.setPolicy(station,Dispatch.Policy.PRIORITY,now+3000)
+                    check(store.snapshot(station,now+3000).next?.id==c.id)
+                    check(runCatching {store.finish(c.id,false,"甲",now+3200)}.isFailure)
+                    store.finish(b.id,true,"乙",now+5000)
+                    val board=store.snapshot(station,now+6000)
+                    check(board.stats.completed==1 && board.stats.busyMs==5000L)
+                    check(board.next?.calledAt==now+5000 && board.state=="等待上机")
+                    check(runCatching {store.reserve(station,"乙",people.getValue("乙"),0,15,now+7000,immediateRecord="skip")}.isFailure)
+                    store.setPolicy(station,Dispatch.Policy.SHORT,now+8000)
+                    check(store.snapshot(station,now+9000).next?.name=="丙")
+                }
+                EquipmentStore(context,legacy).use {store->
+                    val board=store.snapshot(station,now+130000)
+                    check(board.policy==Dispatch.Policy.SHORT)
+                    val head=requireNotNull(board.next)
+                    check(head.name=="甲" && head.calledAt==now+125000)
+                    check(store.entries(now+130000,false,"丙").single().state=="叫号超时")
+                    check(store.finish(head.id,false,"甲",now+131000).state=="已取消")
+                }
+            } finally {target.deleteDatabase(legacy)}
             // Upgrade an actual v2 history file, preserving a row with no claimed purpose.
             context.openOrCreateDatabase(historyFile,Context.MODE_PRIVATE,null).use {sql->
                 sql.execSQL("CREATE TABLE decisions (id TEXT PRIMARY KEY, recorded_at_ms INTEGER NOT NULL, note TEXT NOT NULL, decision TEXT NOT NULL, passed INTEGER NOT NULL, similarity REAL, score REAL, round_ms REAL, round_id INTEGER, epoch INTEGER, seq INTEGER, details TEXT NOT NULL DEFAULT '{}')")

@@ -6,6 +6,14 @@
 
 ## 最新界面
 
+v1.5.2 更新「设备」页。通过箭头或设备卡切换三组浅色模拟点云，横向拖动可旋转。设备状态决定上机、申请、查看队列和归还入口。申请倒计时、使用计时和电子使用单均读取本机设备记录。见 [设备与调度演示](docs/EQUIPMENT.md)。
+
+v1.5.1 更新「人员 → 新增人员」。填写姓名并勾选本机保存同意项后，跟随圆形取景框的提示依次采集正脸、画面左侧和右侧。完成页可直接开始独立核验或返回人员列表。只有核验产生核验记录。
+
+v1.5.0 在「系统 → 实验中心」加入六组前摄实验、独立采集与综合 PDF。在原任务监控查看帧率、CPU、内存、慢帧和时间线，在系统页执行调试版服务恢复自检。见[升级内容与验收范围](docs/OS_DEVELOPMENT_PLAN.md)。
+
+v1.4.0 支持空闲设备立即使用、本人申请及归还、两分钟叫号、四种实际设备调度策略、实时资源统计和独立单人演示。见 [改造与验收计划](docs/EQUIPMENT_PLAN.md) 和 [演示步骤与使用说明](docs/EQUIPMENT.md)。
+
 v1.2.2 移除设备检修状态、切换入口及相关限制，设备数据库升级时清理旧检修标记，保留申请和使用记录。AI 服务故障与重连实验继续保留。
 
 v1.2.1 按设备、核验、记录、人员、系统五个入口组织页面，默认设备工作台。移除培训资格，明确上机申请与排队规则，新增申请详情、上机结果、使用与归还页面。核验历史新增用途和关联申请，记录分申请、核验、使用。设备检修与模拟调度移到系统，旧数据兼容保留，见 [操作说明](docs/EQUIPMENT.md)。
@@ -46,7 +54,7 @@ v1.1.1 将实验中心更新为实验工作台和独立对照结果页，使用�
 [GitHub Release 下载新版 APK](https://github.com/jingshu-bot/FaceOsLab/releases/latest)。安装包包含运行所需模型，可直接安装到 Android 手机上。
 
 
-本地 `prebuilt/FaceOsLab-debug.apk` 保留为旧版 v1.1.3。新版请使用构建得到的 `app/build/outputs/apk/debug/app-debug.apk`，或本地归档的 `output/ui/workflow-v122/FaceOsLab-v1.2.2-debug.apk`。连接 USB 调试后运行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。同签名覆盖安装保留数据，卸载或清除数据会删除人员、核验历史和申请。
+本地 `prebuilt/FaceOsLab-debug.apk` 保留为旧版 v1.1.3。新版请使用构建得到的 `app/build/outputs/apk/debug/app-debug.apk`，或本地归档的 `output/ui/equipment-v152/FaceOsLab-v1.5.2-debug.apk`。连接 USB 调试后运行 `adb install -r app/build/outputs/apk/debug/app-debug.apk`。同签名覆盖安装保留数据，卸载或清除数据会删除人员、核验历史和申请。
 
 ## 1 Windows 打开与运行
 
@@ -77,7 +85,7 @@ APK位置 `app\build\outputs\apk\debug\app-debug.apk`。adb可使用 `%LOCALAPPD
 
 ## 3 系统实验
 
-- 系统状态：显示主PID、服务PID、各阶段线程、队列、许可、在途数量、完成/丢弃、主与服务CPU累计时间和PSS、端到端P50/P95和有效决策FPS。
+- 系统状态：显示主PID、服务PID、各阶段线程、队列、许可、在途数量、完成/丢弃、主与服务CPU累计时间和PSS、界面更新延迟 P50/P95、检测和完整分析 FPS。
 - 实验配置：单/双进程、检测线程1/2/4、活体线程1/2、每段在途额度1至8、采样间隔、匹配/活体阈值、MiniFAS图优化模型。
 - 线程对照时固定容量8，防止容量2把4线程限制成最多2个在途任务。线程池规模与ORT单次图内线程不同；本工程ORT intra-op/inter-op固定1。
 - 额度2与8用于有界背压对照。容量8是有安全上限的较深积压配置，不是无限制排队；还保留CameraX KEEP_ONLY_LATEST。若要求完全无界基线，先与老师确认安全测试方法。
@@ -101,7 +109,7 @@ Android Studio一般只能调试当前附加进程。选择 Run → Attach debug
 ```powershell
 adb devices
 powershell -ExecutionPolicy Bypass -File .\tools\collect_evidence.ps1
-py -3.11 .\tools\summarize_metrics.py .\results\device_files --warmup 5
+py -3.11 .\tools\summarize_metrics.py .\results\device_files
 powershell -ExecutionPolicy Bypass -File .\tools\capture_trace.ps1
 ```
 

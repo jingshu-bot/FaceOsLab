@@ -9,6 +9,7 @@ import android.widget.*
 import androidx.activity.ComponentActivity
 import com.faceoslab.app.LabConfig
 import com.faceoslab.app.R
+import com.faceoslab.app.experiment.Course
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -41,6 +42,7 @@ class ExperimentWorkbenchView(private val activity: ComponentActivity) {
     private lateinit var status: TextView
     private lateinit var recent: LinearLayout
     private val repeatButtons=mutableListOf<Button>()
+    var onCourse:()->Unit={}
     var onBack: ()->Unit = {}
     var onPick: ()->Unit = {}
     var onHelp: ()->Unit = {}
@@ -110,7 +112,8 @@ class ExperimentWorkbenchView(private val activity: ComponentActivity) {
         box.setPadding(dp(10),dp(10),dp(10),dp(20))
         home=column()
         header(home,"实验工作台","历史实验") {onHistory()}
-        home.addView(label("从一组数据，开始一次有依据的验证",12f,muted));gap(home,16)
+        home.addView(button("前摄实验  ·  六组结果总览  ›",true) {if(!lockControls)onCourse()},LinearLayout.LayoutParams(-1,-2))
+        gap(home,16);section(home,"离线图片评测")
         val dataset=card(home,Color.rgb(237,232,251),Color.TRANSPARENT)
         dataset.addView(chip("当前数据集"));gap(dataset,12)
         datasetTitle=label("选择一组测试图片",21f,ink,true);dataset.addView(datasetTitle)
@@ -153,6 +156,77 @@ class ExperimentWorkbenchView(private val activity: ComponentActivity) {
         home.addView(button("导出全部实验 CSV",idValue=R.id.experiment_export) {onExport()},LinearLayout.LayoutParams(-1,-2));gap(home,8)
         home.addView(label("延迟只统计完成样本；完成、丢弃与异常分别展示。",10f,muted))
         showHome()
+    }
+    fun courseList(groups:Map<Course,JSONObject>,choose:(Course)->Unit,report:()->Unit) {
+        screen="course";box.removeAllViews();scroll.scrollTo(0,0)
+        header(box,"前摄实验")
+        val n=Course.values().count {it.valid(Course.runs(groups[it]))}
+        val summary=card(box,light)
+        summary.addView(label("$n / 6  组有有效样本",19f,purple,true))
+        gap(summary,6);summary.addView(label("点击一组开始采集或查看最近结果。实验不生成核验记录。",12f,ink))
+        val list=card(box)
+        Course.values().forEachIndexed { i,c->
+            if(i>0)divider(list)
+            val runs=Course.runs(groups[c])
+            val line=row()
+            val info=column()
+            info.addView(label(c.title,15f,ink,true))
+            info.addView(label(if(runs.isEmpty())c.labels.joinToString("  /  ") else c.summary(runs),12f,muted))
+            line.addView(info,LinearLayout.LayoutParams(0,-2,1f))
+            line.addView(chip(if(runs.isEmpty())"待采集  ›" else if(c.valid(runs))"查看  ›" else "待补测  ›",
+                if(c.valid(runs))green else purple))
+            line.setPadding(0,dp(5),0,dp(5));line.setOnClickListener {choose(c)}
+            list.addView(line)
+        }
+        box.addView(button("导出综合实验 PDF",true) {report()},LinearLayout.LayoutParams(-1,-2))
+        gap(box,10);box.addView(label("只统计最近一组前摄数据。调度轨迹需另用系统工具采集。",11f,muted))
+    }
+    fun courseDetail(course:Course,group:JSONObject?,run:(Int,Int)->Unit,trace:(JSONObject)->Unit) {
+        screen="trial";box.removeAllViews();scroll.scrollTo(0,0)
+        header(box,course.title)
+        val head=card(box,light)
+        head.addView(label(course.labels.joinToString("    /    "),18f,purple,true))
+        gap(head,8);head.addView(label("固定手机、光照和距离，保持单人正脸。每轮预热至少 5 秒。"+
+            when(course) {
+                Course.LIMIT -> "关闭采样间隔，观察队列积压与丢弃。"
+                Course.MODEL -> "对比活体耗时，准确率需用同一批有标签的样本复核。"
+                Course.IO -> "需完成一次身份匹配，可同步采集系统轨迹。"
+                else -> "依次运行各配置，结束后恢复日常设置。"
+            },12f))
+        box.addView(button("快速演示  ·  每项 10 秒",true){run(1,10)},LinearLayout.LayoutParams(-1,-2));gap(box,8)
+        box.addView(button("重复测试  ·  每项 30 秒 × 3 轮"){run(3,30)},LinearLayout.LayoutParams(-1,-2));gap(box,14)
+        val runs=Course.runs(group)
+        if(runs.isEmpty()) {box.addView(label("此组还没有前摄数据",13f,muted));return}
+        val card=card(box)
+        card.addView(label(course.summary(runs),15f,purple,true))
+        gap(card,6);card.addView(label(com.faceoslab.app.report.ReportWriter.date(group!!.getLong("time"))+"  ·  ${runs.size} 轮",11f,muted))
+        runs.lastOrNull {it.has("task")}?.let {r->
+            gap(card,8);card.addView(button("查看单帧时间线 ›"){trace(r.getJSONObject("task"))},LinearLayout.LayoutParams(-1,-2))
+        }
+        course.comparison(runs).forEachIndexed {i,values->
+            divider(card)
+            val row=row()
+            values.forEachIndexed {j,v->row.addView(label(v,12f,if(j==0)ink else purple,i==0).apply {
+                gravity=if(j==0)Gravity.START else Gravity.END
+            },LinearLayout.LayoutParams(0,-2,if(j==0)1.6f else 1f))}
+            card.addView(row)
+        }
+        box.addView(label("完整分析统计更新界面的身份帧。CPU 以单核为 100%。横线表示无样本。",11f,muted))
+        gap(box,8)
+        runs.forEachIndexed {i,r->box.addView(label("第 ${i+1} 轮  ·  ${course.labels[r.getInt("variant")]}  ·  检测 ${r.getInt("detected")} 帧  ·  完整 ${r.getInt("full")} 帧",12f,ink))}
+    }
+    fun courseProgress(title:String,cancel:()->Unit):Pair<TextView,TextView> {
+        screen="sampling";box.removeAllViews();scroll.scrollTo(0,0)
+        header(box,title)
+        val card=card(box,light)
+        card.addView(label("前摄采集中  ·  请保持正脸",16f,purple,true));gap(card,12)
+        val data=label("正在准备…",14f).apply {setLineSpacing(dp(8).toFloat(),1f)}
+        card.addView(data)
+        box.addView(button("停止本组采集"){cancel()},LinearLayout.LayoutParams(-1,-2))
+        val frameStatus=label("等待身份帧",12f,muted)
+        gap(card,6);card.addView(frameStatus)
+        gap(card,12);card.addView(label("CPU 以单核为 100%，多核合计可超过 100%。",11f,muted))
+        return data to frameStatus
     }
     fun showHome() {screen="home";box.removeAllViews();(home.parent as? android.view.ViewGroup)?.removeView(home);box.addView(home);scroll.scrollTo(0,0)}
     fun updateDataset(data: JSONObject?) {

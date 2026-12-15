@@ -12,6 +12,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import com.faceoslab.app.LabConfig
 import com.faceoslab.app.R
+import com.faceoslab.app.experiment.CameraTrial
+import com.faceoslab.app.experiment.Course
 import com.faceoslab.app.experiment.DatasetFiles
 import com.faceoslab.app.experiment.ExperimentStore
 import com.faceoslab.app.ipc.AiServiceClient
@@ -22,11 +24,74 @@ import java.util.concurrent.Executors
 
 /** Existing batch lifecycle with a workbench entry and a dedicated comparison view. */
 class ExperimentController(private val activity: ComponentActivity,private val navigate: (String)->Unit,
-    private val pauseCapture: ()->Unit,private val currentConfig: ()->LabConfig) {
+    private val pauseCapture: ()->Unit,private val currentConfig: ()->LabConfig,private val trace:(JSONObject)->Unit) {
     private val main=Handler(Looper.getMainLooper())
     private val disk=Executors.newSingleThreadExecutor()
     private val store=ExperimentStore(activity)
     private val ui=ExperimentWorkbenchView(activity)
+    private val coursePrefs=activity.getSharedPreferences("camera_course",0)
+    private var trial:CameraTrial?=null
+    private var selected:Course?=null
+    private var permissionAction:(()->Unit)?=null
+    private val cameraPermission=activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val action=permissionAction;permissionAction=null
+        if(granted && !closed && ui.screen=="trial" && activity.findViewById<View>(R.id.experimentsPage).isShown)
+            action?.invoke()
+        else if(!granted)message("未开启相机权限，无法开始前摄实验。")
+    }
+    private fun groupFor(c:Course)=coursePrefs.getString(c.name,null)?.let {JSONObject(it)}
+    private fun courses() {
+        ui.courseList(Course.values().mapNotNull {c->groupFor(c)?.let {c to it}}.toMap(),::details) {
+            activity.startActivity(Intent(activity,com.faceoslab.app.report.ReportActivity::class.java).putExtra("kind","course"))
+        }
+    }
+    private fun details(c:Course) {
+        selected=c
+        ui.courseDetail(c,groupFor(c),{n,seconds->
+            if(activity.checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)
+                collect(c,n,seconds)
+            else {
+                permissionAction={collect(c,n,seconds)}
+                cameraPermission.launch(android.Manifest.permission.CAMERA)
+            }
+        },trace)
+    }
+    private fun collect(c:Course,n:Int,seconds:Int) {
+        if(running || closed)return
+        pauseCapture();running=true
+        val order=c.order(n)
+        val runs=org.json.JSONArray()
+        val (progress,frameStatus)=ui.courseProgress(c.title) { cancel() }
+        fun next(i:Int) {
+            if(closed || !running)return
+            if(i==order.size) {
+                running=false
+                val data=JSONObject().put("runs",runs).put("time",System.currentTimeMillis())
+                    .put("version",com.faceoslab.app.BuildConfig.VERSION_NAME)
+                coursePrefs.edit().putString(c.name,data.toString()).apply()
+                trial=null;details(c);return
+            }
+            val variant=order[i]
+            val prefix="第 ${i+1} / ${order.size} 轮   ·   ${c.labels[variant]}\n"
+            val cfg=c.config(variant)
+            frameStatus.text="等待身份帧"
+            val current=CameraTrial(activity,disk,activity.findViewById(R.id.preview),cfg,seconds,
+                {progress.text=prefix+it},{frameStatus.text=it},{metrics->
+                    progress.text=prefix+"正在保存数据"
+                    val completed=trial
+                    disk.execute {
+                        val result=runCatching {c.result(variant,metrics,metrics.export(activity).name)}
+                        main.post {
+                            if(!closed && running && trial===completed) result.onSuccess {
+                                runs.put(it);next(i+1)
+                            }.onFailure {cancel();message("本轮保存失败："+it.message)}
+                        }
+                    }
+                },{reason->cancel();message(reason)})
+            trial=current;current.run()
+        }
+        next(0)
+    }
     private var dataset: JSONObject?=null
     private var client: AiServiceClient?=null
     private var pending=listOf<LabConfig>()
@@ -60,7 +125,15 @@ class ExperimentController(private val activity: ComponentActivity,private val n
         }
     }
     init {
-        ui.onBack={if(ui.screen=="home")navigate("system") else ui.showHome()}
+        ui.onCourse={if(!running)courses()}
+        ui.onBack={
+            when(ui.screen) {
+                "home"->navigate("system")
+                "trial"->courses()
+                "sampling"->cancel()
+                else->ui.showHome()
+            }
+        }
         ui.onPick={if(!running)picker.launch(null) else message("请先取消当前实验")}
         ui.onHelp={help()};ui.onHistory={ui.showHistory(saved)}
         ui.onMode={if(!running) {compareMode=it;updateSetup()}}
@@ -73,7 +146,7 @@ class ExperimentController(private val activity: ComponentActivity,private val n
         ui.onRows={showRows(it)};ui.onRunDetails={showRuns(it)};ui.onCompareDataset={compare(it)}
         activity.onBackPressedDispatcher.addCallback(activity,object: OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if(activity.findViewById<View>(R.id.experimentsPage).visibility==View.VISIBLE && ui.screen!="home")ui.showHome()
+                if(activity.findViewById<View>(R.id.experimentsPage).visibility==View.VISIBLE && ui.screen!="home")ui.onBack()
                 else {isEnabled=false;activity.onBackPressedDispatcher.onBackPressed();isEnabled=true}
             }
         })
@@ -148,6 +221,11 @@ class ExperimentController(private val activity: ComponentActivity,private val n
     }
     fun cancel(message: String="进入后台，未完成实验已取消") {
         if(!running)return
+        if(trial!=null) {
+            trial?.close();trial=null;running=false
+            selected?.let {details(it)}
+            return
+        }
         running=false;pending=emptyList();client?.cancelEvaluation();client?.close();client=null
         updateSetup();ui.updateProgress(false,"",message);reload()
     }

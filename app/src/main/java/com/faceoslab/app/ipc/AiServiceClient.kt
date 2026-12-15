@@ -30,7 +30,8 @@ class AiServiceClient(private val context: Context, private val config: LabConfi
         override fun onEvent(event: Bundle) {
             if(event.getString("event")=="status") statusPending.set(false)
             if(event.getString("event") in setOf("evaluation_done","evaluation_error")) evaluationPending.set(false)
-            if(event.getString("event") in setOf("recognized","enrollment_progress","live_fail","busy","error","timeout")) pending.remove(event.getLong("seq"))
+            if((event.getLong("seq")==-1L && event.getString("event")=="live_pass") ||
+                event.getString("event") in setOf("recognized","enrollment_progress","live_fail","busy","error","timeout")) pending.remove(event.getLong("seq"))
             event.putLong("callback_ns",Events.now());deliver(event)
         }
     }
@@ -38,15 +39,18 @@ class AiServiceClient(private val context: Context, private val config: LabConfi
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             if(closed.get()) return
             service=IAiService.Stub.asInterface(binder);state="已连接";reconnects++
-            val recipient=IBinder.DeathRecipient { main.post { disconnected() } };death=recipient
+            val recipient=IBinder.DeathRecipient { main.post { if(service?.asBinder()===binder) disconnected() } };death=recipient
+            deliver(Events.make(0,0,"bound"))
             try { binder.linkToDeath(recipient,0) } catch(_: RemoteException) { disconnected() }
         }
         override fun onServiceDisconnected(name: ComponentName) { disconnected() }
-        override fun onBindingDied(name: ComponentName) { rebind() }
+        override fun onBindingDied(name: ComponentName) { disconnected();rebind() }
         override fun onNullBinding(name: ComponentName) { state="服务拒绝绑定";rebind() }
     }
     private fun disconnected() {
         if(closed.get()) return
+        if(service==null)return
+        deliver(Events.make(0,0,"disconnected"))
         service=null;state="服务断开 等待重连";statusPending.set(false)
         if(evaluationPending.getAndSet(false)) deliver(Events.make(0,0,"evaluation_error","评测服务断开，本轮未完成，请重新运行"))
         pending.values.toList().forEach { b ->deliver(Events.make(b.getLong("seq"),b.getLong("epoch"),"error","AI进程已断开")) };pending.clear()

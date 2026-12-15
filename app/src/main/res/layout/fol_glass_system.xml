@@ -39,19 +39,25 @@
       <Button android:id="@+id/export" style="@style/GlassSecondaryButton" android:text="导出 CSV" android:layout_width="0dp" android:layout_weight="1" android:drawableStart="@drawable/fol_ic_download" />
     </LinearLayout>
     <Space android:layout_width="1dp" android:layout_height="18dp" />
+    <Button android:id="@+id/resource_open" style="@style/GlassButton" android:text="资源调度 · 实时队列与使用率" android:layout_width="match_parent" />
+    <Button android:id="@+id/queue_demo" style="@style/GlassSecondaryButton" android:text="单人演示 · 模拟多人竞争" android:layout_width="match_parent" android:layout_marginTop="10dp" />
+    <Space android:layout_width="1dp" android:layout_height="14dp" />
     <Button android:id="@+id/task_monitor_open" style="@style/GlassButton" android:text="任务监控 · 查看实时流水线" android:layout_width="match_parent" />
     <Space android:layout_width="1dp" android:layout_height="18dp" />
     <Button android:id="@id/experiment_open" style="@style/GlassSecondaryButton" android:text="实验中心 · 批量评测与配置对照" android:layout_width="match_parent" />
     <Space android:layout_width="1dp" android:layout_height="18dp" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="运行详情" android:textSize="16sp" android:textColor="@color/fol_text" android:fontFamily="sans-serif-medium" />
     <Space android:layout_width="1dp" android:layout_height="10dp" />
-    <ScrollView android:id="@+id/statusPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true" android:background="@drawable/fol_glass_card" android:elevation="2dp">
+    <TextView android:id="@+id/performance" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/fol_glass_card" android:textColor="@color/fol_text" android:textSize="14sp" android:padding="16dp" android:lineSpacingExtra="6dp" android:text="等待采集" />
+    <Button android:id="@+id/show_events" style="@style/GlassSecondaryButton" android:layout_width="match_parent" android:layout_marginVertical="8dp" android:text="展开进程与线程明细" />
+    <ScrollView android:visibility="gone" android:id="@+id/statusPanel" android:layout_width="match_parent" android:layout_height="wrap_content" android:fillViewport="true" android:background="@drawable/fol_glass_card" android:elevation="2dp">
       <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="等待运行数据" android:textSize="12sp" android:textColor="@color/fol_text" android:id="@+id/status" android:fontFamily="monospace" android:textIsSelectable="true" android:padding="16dp" android:lineSpacingExtra="5dp" />
     </ScrollView>
     <Space android:layout_width="1dp" android:layout_height="16dp" />
-    <Button android:id="@+id/crash" style="@style/GlassSecondaryButton" android:text="故障实验 · 观察 AI 服务重连" android:layout_width="match_parent" android:background="@drawable/fol_btn_danger" android:textColor="@color/fol_danger" android:textSize="12sp" />
+    <TextView android:id="@+id/recovery" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/fol_glass_card" android:textColor="@color/fol_text" android:textSize="14sp" android:padding="16dp" android:lineSpacingExtra="6dp" android:text="服务恢复实验\n中断服务 → 自动重连 → 模型自检" />
+    <Button android:layout_marginTop="8dp" android:id="@+id/crash" style="@style/GlassSecondaryButton" android:text="故障实验 · 观察 AI 服务重连" android:layout_width="match_parent" android:background="@drawable/fol_btn_danger" android:textColor="@color/fol_danger" android:textSize="12sp" />
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="仅调试版本可用" android:textSize="10sp" android:textColor="@color/fol_secondary" android:layout_marginTop="6dp" android:layout_gravity="center_horizontal" />
-    <Button android:id="@+id/dispatch_open" style="@style/GlassSecondaryButton" android:text="设备调度对照 · 四种算法" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
+    <Button android:id="@+id/dispatch_open" style="@style/GlassSecondaryButton" android:text="模拟调度对照 · 四种算法" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
     <Button android:id="@+id/demo_cases" style="@style/GlassSecondaryButton" android:text="演示与验收指南" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" />
   </LinearLayout>
 </ScrollView>
