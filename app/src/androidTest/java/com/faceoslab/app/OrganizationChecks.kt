@@ -38,7 +38,7 @@ object OrganizationChecks {
                 return f.get(screen)
             }
             fun onUi(action: ()->Unit) {test.runOnMainSync(action)}
-            fun tap(id: Int) {onUi {check(screen.findViewById<Button>(id).performClick())};SystemClock.sleep(450)}
+            fun tap(id: Int) {onUi {check(screen.findViewById<View>(id).performClick())};SystemClock.sleep(450)}
             fun current()=(field("glassUi") as GlassUiController).currentPage
             fun descendants(v: View): List<View> = listOf(v)+if(v is ViewGroup)
                 (0 until v.childCount).flatMap {descendants(v.getChildAt(it))} else emptyList()
@@ -58,6 +58,32 @@ object OrganizationChecks {
                 check(descendants(screen.findViewById(R.id.systemPage)).filterIsInstance<TextView>()
                     .none {it.text.contains("检修")})
             }
+            fun back() {test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);SystemClock.sleep(350)}
+            tap(R.id.task_monitor_open)
+            check(current()=="tasks")
+            back()
+            check(current()=="system")
+            tap(R.id.experiment_open)
+            tap(R.id.system_simulation)
+            onUi {check(screen.findViewById<View>(R.id.queue_demo).isShown)}
+            tap(R.id.system_course)
+            onUi {
+                check(current()=="experiments" && !screen.findViewById<View>(R.id.nav_system).isShown)
+                check(descendants(screen.findViewById(R.id.experimentsPage)).filterIsInstance<TextView>()
+                    .any {it.text=="信号量限流"})
+            }
+            back()
+            onUi {check(screen.findViewById<View>(R.id.system_offline).isShown)}
+            tap(R.id.system_offline)
+            tap(R.id.experiment_history)
+            back()
+            onUi {check(screen.findViewById<View>(R.id.experiment_pick).isShown)}
+            back()
+            check(current()=="system")
+            tap(R.id.system_history)
+            back()
+            onUi {check(screen.findViewById<View>(R.id.system_course).isShown)}
+            tap(R.id.system_monitor)
             tap(R.id.nav_records);tap(R.id.records_applications)
             onUi {check(screen.findViewById<View>(R.id.equipment_records).isShown)}
             onUi {(field("equipment") as EquipmentController).open(application,"records")}
@@ -71,9 +97,10 @@ object OrganizationChecks {
             SystemClock.sleep(300);onUi {check(current()=="records")}
             tap(R.id.nav_verify)
             onUi {
-                check(screen.findViewById<TextView>(R.id.verify_title).text=="独立身份核验")
+                check(screen.findViewById<TextView>(R.id.verify_title).text=="身份核验")
                 check(!(field("recognitionRequested") as Boolean))
-                for(id in listOf(R.id.permission,R.id.stop_recognition)) {
+                check(!screen.findViewById<View>(R.id.stop_recognition).isShown)
+                R.id.permission.let { id ->
                     val control=screen.findViewById<Button>(id)
                     val visible=android.graphics.Rect()
                     check(control.getGlobalVisibleRect(visible) && visible.height()==control.height) {
@@ -82,7 +109,22 @@ object OrganizationChecks {
                 }
             }
             tap(R.id.permission)
-            onUi {check(field("recognitionRequested") as Boolean)}
+            onUi {
+                check(field("recognitionRequested") as Boolean)
+                val stop=screen.findViewById<Button>(R.id.stop_recognition)
+                val bounds=android.graphics.Rect()
+                check(stop.isEnabled && stop.getGlobalVisibleRect(bounds) && bounds.height()==stop.height)
+                check(!screen.findViewById<Button>(R.id.permission).isShown)
+            }
+            onUi {
+                for(id in listOf(R.id.nav_system,R.id.experiment_open,R.id.system_course)) {
+                    check(screen.findViewById<View>(id).performClick())
+                }
+                check(current()=="experiments" && field("recognitionRequested") as Boolean)
+                screen.onBackPressed()
+                check(current()=="system" && field("recognitionRequested") as Boolean)
+            }
+            tap(R.id.nav_verify)
             tap(R.id.stop_recognition)
             onUi {check(!(field("recognitionRequested") as Boolean))}
             check(VerificationHistory(context).use {it.count()}==before)

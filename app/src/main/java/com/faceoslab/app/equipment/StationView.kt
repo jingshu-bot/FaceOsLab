@@ -32,9 +32,9 @@ class StationView(context: Context, private val compact: Boolean = false) : View
             station=device
             contentDescription=device.sample+"模拟点云，左右拖动旋转"
             color=when(device) {
-                Station.SCAN -> 0xff215e68.toInt()
-                Station.PRINT -> 0xff814c36.toInt()
-                Station.SCOPE -> 0xff444781.toInt()
+                Station.SCAN -> 0xff59358a.toInt()
+                Station.PRINT -> 0xff743d81.toInt()
+                Station.SCOPE -> 0xff4c3a92.toInt()
             }
             angle=0f
             buildCloud(device)

@@ -20,6 +20,7 @@ import java.util.concurrent.ExecutorService
 class EquipmentController(
     private val activity: ComponentActivity,
     private val disk: ExecutorService,
+    private val history:com.faceoslab.app.data.VerificationHistory,
     saved: Bundle?,
     private val navigate: (String)->Unit,
     private val verify: (DeviceCheck)->Unit,
@@ -35,12 +36,12 @@ class EquipmentController(
     private val shortScreen=activity.resources.configuration.screenHeightDp<750
     private lateinit var content:LinearLayout
     private val recordBox=activity.findViewById<LinearLayout>(R.id.equipment_records)
-    private val ink=0xff242e42.toInt()
-    private val muted=0xff626c80.toInt()
-    private val pale=0xffeaeaf4.toInt()
-    private val blue=0xff565d91.toInt()
-    private val green=0xff326c60.toInt()
-    private val amber=0xff885622.toInt()
+    private val ink=0xff261e3d.toInt()
+    private val muted=0xff6c607f.toInt()
+    private val pale=0xffede6fa.toInt()
+    private val purple=0xff7046b5.toInt()
+    private val green=0xff217762.toInt()
+    private val amber=0xff915823.toInt()
     private val stage=StationView(activity)
     private var busy=false
     private var closed=false
@@ -50,6 +51,8 @@ class EquipmentController(
     private val buttons=mutableListOf<Button>()
     private var message=""
     private var boards=emptyMap<Station,Board>()
+    private val recordViews=com.faceoslab.app.ui.EquipmentRecords(activity)
+    private var applicationChecks=emptyMap<Long,Long>()
     private var rows=emptyList<Booking>()
     private var selected: Booking?=null
     private var deadline=Long.MAX_VALUE
@@ -59,6 +62,7 @@ class EquipmentController(
     private var outcome=saved?.getBundle("equipment_outcome")
     private var recordCategory="applications"
     private var recordQuery=""
+    private var lastUsageSecond=0L
     private var recordPage=0
     private var options: AlertDialog?=null
     private val clocks=mutableListOf<(Long)->Unit>()
@@ -92,7 +96,7 @@ class EquipmentController(
         val tint=when(title) {
             "空闲","可上机","已归还","到期归还","已通过" -> green
             "等待上机","叫号超时","未确认","未分配" -> amber
-            "使用中","排队中","未到时段" -> blue
+            "使用中","排队中","未到时段" -> purple
             else -> muted
         }
         return text(title,12,tint,true).apply {
@@ -105,10 +109,10 @@ class EquipmentController(
             text=title;textSize=if(primary)15f else 14f;isAllCaps=false
             minWidth=0;minimumWidth=0;minimumHeight=dp(50);gravity=Gravity.CENTER
             setPadding(dp(10),dp(9),dp(10),dp(9))
-            setTextColor(if(primary)Color.WHITE else blue)
+            setTextColor(if(primary)Color.WHITE else purple)
             setTypeface(typeface,1)
             background=android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x22565d91),rounded(if(primary)blue else pale,15),null)
+                android.content.res.ColorStateList.valueOf(0x227046b5),rounded(if(primary)purple else pale,15),null)
             isEnabled=!busy
             setOnClickListener {if(!busy)click()}
             buttons.add(this)
@@ -136,16 +140,16 @@ class EquipmentController(
 
     private fun backdrop(device:Station)=android.graphics.drawable.GradientDrawable(
         android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-        intArrayOf(0xfffafbfc.toInt(),when(device) {
-            Station.SCAN -> 0xffcedfe5.toInt()
-            Station.PRINT -> 0xffe1deda.toInt()
-            Station.SCOPE -> 0xffd6d9eb.toInt()
+        intArrayOf(0xfffaf8ff.toInt(),when(device) {
+            Station.SCAN -> 0xffd9cbf5.toInt()
+            Station.PRINT -> 0xffe4cfed.toInt()
+            Station.SCOPE -> 0xffd6d1fa.toInt()
         })
     ).apply {cornerRadius=dp(22).toFloat()}
 
     private fun sheet()=column().apply {
         setPadding(dp(12),dp(12),dp(12),dp(14))
-        background=rounded(0xfff6f7fa.toInt(),24)
+        background=rounded(0xfff7f6fc.toInt(),24)
     }
     private fun LinearLayout.push(min:Int=10) {
         addView(Space(activity),LinearLayout.LayoutParams(1,dp(min),1f))
@@ -164,7 +168,7 @@ class EquipmentController(
         addView(row().apply {
             setPadding(dp(16),0,dp(5),dp(10))
             addView(column().apply {
-                addView(text(device.code,13,blue,true));space()
+                addView(text(device.code,13,purple,true));space()
                 addView(text(device.title,22,ink,true));space()
                 addView(text(sub,13,muted))
             },weight())
@@ -200,19 +204,19 @@ class EquipmentController(
         val chosen=s==station
         gravity=Gravity.CENTER
         isSelected=chosen
-        background=rounded(if(chosen)0xffeceef6.toInt() else Color.WHITE,17).apply {
-            if(chosen)setStroke(dp(1),blue)
+        background=rounded(if(chosen)0xffeee8fc.toInt() else Color.WHITE,17).apply {
+            if(chosen)setStroke(dp(1),purple)
         }
         setPadding(dp(2),dp(8),dp(2),dp(8))
         elevation=dp(1).toFloat()
         val size=if(shortScreen)42 else 54
         addView(illustration(s,size),LinearLayout.LayoutParams(dp(size),dp(size)))
         space(4)
-        addView(center(s.title,13,ink,true));space(3)
+        addView(center(s.title,13,if(chosen)purple else ink,true));space(3)
         addView(center(state,12,when(state) {
             "空闲" -> green
             "等待上机" -> amber
-            else -> blue
+            else -> purple
         },true))
         contentDescription=s.title+" · "+state
         setOnClickListener {selectStation(s)}
@@ -229,12 +233,16 @@ class EquipmentController(
         val category=recordCategory
         val query=recordQuery
         val offset=recordPage
+        val showRecords=recordBox.isShown
         markBusy(true)
         disk.execute {
             val result=runCatching {store.action()}
             val snapshot=runCatching {
                 store.screenData(id,category=="usage",query,offset)
             }
+            val checks=if(showRecords)runCatching {
+                history.applicationChecks(snapshot.getOrThrow().second.map { it.id })
+            }.getOrDefault(emptyMap()) else emptyMap()
             main.post {
                 if(closed)return@post
                 markBusy(false)
@@ -250,7 +258,9 @@ class EquipmentController(
                             s.code+" · "+b.next!!.name+" 已到号，请及时刷脸"
                         },Toast.LENGTH_LONG).show()
                     boards=all
-                    if(category==recordCategory && query==recordQuery && offset==recordPage)rows=list
+                    if(showRecords && category==recordCategory && query==recordQuery && offset==recordPage) {
+                        rows=list;applicationChecks=checks
+                    }
                     if(id==selectedId && atVersion==version) {
                         selected=b
                         if(b!=null && screen in setOf("booking","result"))station=b.station
@@ -279,6 +289,10 @@ class EquipmentController(
     fun tick() {
         val now=System.currentTimeMillis()
         if(page.isShown)clocks.forEach {it(now)}
+        if(recordBox.isShown && recordCategory=="usage" && rows.any {it.active} && now/1000!=lastUsageSecond) {
+            lastUsageSecond=now/1000
+            recordViews.updateDuration(now)
+        }
         if(!busy && now>=deadline)refresh()
     }
     private fun remaining(end:Long,now:Long)=Booking.duration(end-now+999).takeLast(5)
@@ -385,13 +399,13 @@ class EquipmentController(
         }
         deck.addView(row().apply {
             setPadding(dp(16),0,dp(16),0)
-            addView(text(station.code,13,muted,true),weight())
+            addView(text(station.code,13,purple,true),weight())
             addView(text("0"+(station.ordinal+1)+"  /  0"+Station.entries.size,12,muted,true))
         },FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         host.addView(deck)
         host.addView(center(station.sample+"    ·    模拟点云    ·    拖动旋转",12))
         host.space(12);addSheet()
-        content.addView(View(activity).apply {background=rounded(0xffd3d7df.toInt(),4)},
+        content.addView(View(activity).apply {background=rounded(0xffd4c6e9.toInt(),4)},
             LinearLayout.LayoutParams(dp(34),dp(4)).apply {gravity=Gravity.CENTER_HORIZONTAL})
         content.space(10)
         content.addView(row().apply {
@@ -447,9 +461,7 @@ class EquipmentController(
         val available=board?.state=="空闲"
         if(available)header("设备详情",station.sample+" · 模拟点云","申请记录  ›",applications)
         else header("设备队列",board?.let {it.policy.label+" · "+it.queue.size+" 人等待"}.orEmpty(),"调度规则") {
-            AlertDialog.Builder(activity).setTitle(board?.policy?.label ?: "调度规则")
-                .setMessage("先来先服务按时段开始排序，短作业优先按使用时长排序。优先级数值越大越靠前，老化策略每等 3 分钟加一级。\n\n可在「系统 → 资源调度」更改策略，已叫号或使用中的人员不受影响。")
-                .setPositiveButton("知道了",null).show()
+            board?.let { DispatchViews(activity).rules(station,it.policy) }
         }
         if(board==null){content.action("重新读取"){refresh()};return}
         if(available) {
@@ -486,13 +498,13 @@ class EquipmentController(
                 val status=board.status(b)
                 val item=row().apply {
                     val pos=board.position(b)
-                    addView(center(if(pos==0)"–" else pos.toString(),15,blue,true).apply {background=rounded(pale,20)},
+                    addView(center(if(pos==0)"–" else pos.toString(),15,purple,true).apply {background=rounded(pale,20)},
                         LinearLayout.LayoutParams(dp(34),dp(34)))
                     space(10)
                     addView(column().apply {
                         addView(text(b.name,15,ink,true));space(5);addView(text(b.slot,12,muted))
                     },weight())
-                    addView(text(status+"  ›",13,if(status=="可上机")amber else blue,true))
+                    addView(text(status+"  ›",13,if(status=="可上机")amber else purple,true))
                     minimumHeight=dp(64);setOnClickListener {if(!busy)open(b.id)}
                 }
                 list.addView(item)
@@ -546,9 +558,9 @@ class EquipmentController(
             else card.addView(row().apply {
                 addView(text("剩余使用时间",15,ink,true),weight());addView(badge("使用中"))
             })
-            val timer=center("",if(shortScreen)32 else 40,if(called)blue else ink,true)
+            val timer=center("",if(shortScreen)32 else 40,if(called)purple else ink,true)
             val track=FrameLayout(activity).apply {background=rounded(pale,5)}
-            val bar=View(activity).apply {background=rounded(blue,5)}
+            val bar=View(activity).apply {background=rounded(purple,5)}
             track.addView(bar,FrameLayout.LayoutParams(0,-1))
             val elapsed=text("",12,muted)
             card.space(18);card.addView(timer);card.space(18)
@@ -597,8 +609,8 @@ class EquipmentController(
             card.space(20)
             card.addView(row().apply {
                 background=rounded(pale,14);setPadding(dp(12),dp(16),dp(12),dp(16))
-                addView(text("实际使用",14,blue,true),weight())
-                addView(text(Booking.duration(b.elapsed(board.now)),21,blue,true))
+                addView(text("实际使用",14,purple,true),weight())
+                addView(text(Booking.duration(b.elapsed(board.now)),21,purple,true))
             })
             content.push()
             content.action("返回设备展台"){overview()}
@@ -676,8 +688,8 @@ class EquipmentController(
                     id=View.generateViewId();text=title;textSize=13f;gravity=Gravity.CENTER
                     setButtonDrawable(null as android.graphics.drawable.Drawable?);setPadding(0,dp(8),0,dp(8));minimumHeight=dp(44)
                     fun style(selected:Boolean) {
-                        setTextColor(if(selected)Color.WHITE else blue)
-                        background=rounded(if(selected)blue else Color.WHITE,12)
+                        setTextColor(if(selected)Color.WHITE else purple)
+                        background=rounded(if(selected)purple else Color.WHITE,12)
                     }
                     setOnCheckedChangeListener {_,selected->style(selected)}
                     style(false)
@@ -697,7 +709,7 @@ class EquipmentController(
         if(!instant)box.addView(text(if(usePriority)"优先级越高，同等条件下越先上机。"
             else "当前按"+policy?.label+"排队，优先级不影响排序。",13,muted))
         box.push()
-        val slot=text("",15,blue,true)
+        val slot=text("",15,purple,true)
         box.addView(row().apply {
             addView(text(if(instant)"预计使用时段" else "预计申请时段",14,muted),weight());addView(slot)
         })
@@ -785,56 +797,21 @@ class EquipmentController(
         recordBox.removeAllViews()
         buttons.removeAll { !it.isAttachedToWindow }
         val matches=rows.take(EquipmentStore.PAGE_SIZE)
-        recordBox.addView(text(if(recordCategory=="usage")"设备使用记录 · 当前及已结束使用" else "上机申请 · 包含等待、取消和过期",13,muted))
-        recordBox.space(7)
-        if(matches.isEmpty())block(recordBox).addView(text("暂无符合条件的记录",14,muted))
-        for(b in matches) {
-            val card=block(recordBox)
-            val board=boards[b.station]
-            val head=row()
-            head.addView(illustration(b.station,42))
-            head.addView(column().apply {
-                addView(text(b.name,15,ink,true))
-                addView(text(b.station.title+" · A-"+b.id,12,muted))
-            },weight())
-            head.addView(badge(board?.status(b) ?: b.label))
-            card.addView(head)
-            card.rule()
-            card.info("申请时段",b.slot)
-            if(b.entered>0) {
-                card.info("上机时间",ReportWriter.date(b.entered))
-                if(b.returned>0)card.info("实际使用",Booking.duration(b.elapsed(System.currentTimeMillis())),blue)
-            }
-            card.action(if(b.active)"查看本次使用" else if(b.returned>0)"查看使用单" else "查看申请"){open(b.id,"records")}
-        }
+        if(matches.isEmpty())block(recordBox).addView(text(
+            if(query.isNotBlank())"没有找到匹配的姓名、设备或申请号"
+            else if(category=="usage")"暂无使用记录，上机后可在这里查看使用单" else "暂无申请记录",14,muted))
+        recordViews.addRows(recordBox,matches,category=="usage",applicationChecks,
+            { boards[it.station]?.status(it) ?: it.label },{ illustration(it.station,42) },
+            { open(it.id,"records") })
         fun move(delta: Int) {
             recordPage+=delta
             scroll.scrollTo(0,0)
             refresh()
         }
-        recordBox.space(12);recordBox.addView(text("第 ${recordPage+1} 页 · 每页最多 ${EquipmentStore.PAGE_SIZE} 条",12,muted))
+        if(recordPage>0 || rows.size>EquipmentStore.PAGE_SIZE) recordBox.addView(text("第 ${recordPage+1} 页 · 每页最多 ${EquipmentStore.PAGE_SIZE} 条",12,muted))
         if(recordPage>0)recordBox.action("上一页"){move(-1)}
         if(rows.size>EquipmentStore.PAGE_SIZE)recordBox.action("下一页"){move(1)}
         scroll.post {if(category==recordCategory && query==recordQuery)scroll.scrollTo(0,oldY)}
     }
-    fun comparison() {
-        val box=column().apply {setPadding(dp(22),dp(8),dp(22),dp(18))}
-        box.addView(text("六个模拟任务争用一台设备，每次仅运行一个，执行中不抢占。数字越大优先级越高。",13,muted))
-        box.space(8);box.addView(text("任务     到达 / 用时 / 优先级     单位为分钟",12,blue))
-        box.addView(text(Dispatch.sample.joinToString("\n") {"   "+it.name+"          "+it.arrival+" / "+it.minutes+" / "+it.priority},13))
-        val colors=intArrayOf(0xff3361d6.toInt(),0xff197c85.toInt(),0xff8157b7.toInt(),0xffa95818.toInt(),0xff425b83.toInt(),0xffa04471.toInt())
-        for(policy in Dispatch.Policy.entries) {
-            val slots=Dispatch.schedule(policy);box.space(14);box.addView(text(policy.label,15,ink,true))
-            val bar=row()
-            for(slot in slots) {
-                val chip=text(slot.job.name,12,Color.WHITE,true).apply {gravity=Gravity.CENTER;setBackgroundColor(colors[slot.job.name[0]-'A'])}
-                bar.addView(chip,LinearLayout.LayoutParams(0,dp(31),slot.job.minutes.toFloat()))
-            }
-            box.addView(bar)
-            box.addView(text(String.format(Locale.CHINA,"平均等待 %.1f 分钟 · 最长 %d 分钟",slots.map {it.waitTime}.average(),slots.maxOf {it.waitTime}),12,muted))
-        }
-        box.space(14);box.addView(text("老化每等待 3 分钟加一级，同分先到先得。模拟对照不改变实际设备队列，也不改变相机 FIFO 与信号量限流。",12,muted))
-        AlertDialog.Builder(activity).setTitle("设备调度对照 · 模拟任务")
-            .setView(ScrollView(activity).apply {addView(box)}).setPositiveButton("完成",null).show()
-    }
+    fun comparison()=DispatchViews(activity).comparison()
 }

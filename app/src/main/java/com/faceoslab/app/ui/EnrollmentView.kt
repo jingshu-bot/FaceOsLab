@@ -29,8 +29,8 @@ class EnrollmentView(
     private val purple=Color.rgb(114,75,193)
     private val lilac=Color.rgb(232,225,250)
     private val white=Color.WHITE
-    private val root=host.findViewById<FrameLayout>(R.id.root)
-    private val pages=host.findViewById<View>(R.id.peoplePage).parent as View
+    private val shell=host.findViewById<FrameLayout>(R.id.people_shell)
+    private val peopleList=host.findViewById<View>(R.id.peoplePage)
     private val nav=host.findViewById<View>(R.id.nav_people).parent as View
     private val scroll=ScrollView(host).apply {
         isFillViewport=true
@@ -50,6 +50,7 @@ class EnrollmentView(
     private var name=""
     private var input:EditText?=null
     private var consent:CheckBox?=null
+    private var warningText:TextView?=null
     private var savedAvatar=false
     val showing get()=scroll.parent!=null
     var camera:PreviewView?=null
@@ -88,18 +89,23 @@ class EnrollmentView(
     fun close() {
         scroll.removeCallbacks(resetNotice)
         if(!showing)return
-        hideKeyboard();root.removeView(scroll);body.removeAllViews()
-        pages.isVisible=true;nav.isVisible=true
-        camera=null;input=null;consent=null;steps.clear();checks.clear()
+        hideKeyboard();shell.removeView(scroll);body.removeAllViews()
+        peopleList.isVisible=true
+        camera=null;input=null;consent=null;warningText=null;steps.clear();checks.clear()
     }
-    private fun page(label:String,cancel:Boolean=false) {
+    private fun page(label:String,cancel:Boolean=false,showNavigation:Boolean=false) {
         scroll.removeCallbacks(resetNotice)
         if(!showing) {
-            pages.visibility=View.INVISIBLE;nav.visibility=View.INVISIBLE
+            peopleList.isVisible=false
             if(scroll.childCount==0)scroll.addView(body,FrameLayout.LayoutParams(-1,-2))
-            root.addView(scroll,FrameLayout.LayoutParams(-1,-1))
+            shell.addView(scroll,FrameLayout.LayoutParams(-1,-1))
         } else hideKeyboard()
-        camera=null;input=null;consent=null;steps.clear();checks.clear()
+        nav.isVisible=showNavigation
+        scroll.layoutParams=FrameLayout.LayoutParams(-1,-1).apply {
+            setMargins(dp(12),dp(12),dp(12),if(showNavigation)
+                (peopleList.layoutParams as FrameLayout.LayoutParams).bottomMargin else dp(12))
+        }
+        camera=null;input=null;consent=null;warningText=null;steps.clear();checks.clear()
         body.removeAllViews();scroll.scrollTo(0,0)
         val toolbar=row()
         toolbar.item(ImageButton(host,null,0,android.R.attr.borderlessButtonStyle).apply {
@@ -110,7 +116,7 @@ class EnrollmentView(
         body.item(toolbar)
     }
     fun form(initial:String="",agreed:Boolean=false,warning:String="") {
-        page("注册身份")
+        page("注册身份",showNavigation=warning.isNotBlank())
         body.space(12,true)
         val hero=row().apply {
             setBackgroundResource(R.drawable.fol_glass_hero)
@@ -127,6 +133,7 @@ class EnrollmentView(
         val field=row().apply {background=shape(white,14,purple);setPadding(dp(15),0,dp(15),0)}
         val counter=text("${initial.length} / 32",13,muted)
         val error=text(warning,13,Color.rgb(173,49,75)).apply {isVisible=warning.isNotBlank()}
+        warningText=error
         val edit=EditText(host).apply {
             background=null;hint="请输入姓名";textSize=16f;setSingleLine(true);setTextColor(ink);setHintTextColor(muted)
             setPadding(0,dp(12),0,dp(12));minHeight=dp(54);imeOptions=EditorInfo.IME_ACTION_DONE
@@ -322,10 +329,12 @@ class EnrollmentView(
         out.putBoolean("registration_done",camera==null && input==null)
         out.putBoolean("registration_avatar",savedAvatar)
         out.putBoolean("registration_consent",consent?.isChecked==true)
+        warningText?.takeIf {it.isVisible}?.let {out.putString("registration_warning",it.text.toString())}
     }
     fun restore(out:Bundle?) {
         val value=out?.getString("registration_name") ?: return
         if(out.getBoolean("registration_done"))done(value,out.getBoolean("registration_avatar"))
-        else form(value,out.getBoolean("registration_consent"),if(out.getBoolean("enrollment_active"))"录入已中断，请重新开始" else "")
+        else form(value,out.getBoolean("registration_consent"),if(out.getBoolean("enrollment_active"))"录入已中断，请重新开始"
+            else out.getString("registration_warning").orEmpty())
     }
 }

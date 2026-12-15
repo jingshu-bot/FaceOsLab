@@ -8,4 +8,5 @@
     <item name="report_from" type="id" /><item name="report_to" type="id" />
     <item name="report_filter" type="id" /><item name="report_keyword" type="id" />
     <item name="record_pdf" type="id" /><item name="experiment_pdf" type="id" />
+    <item name="history_export" type="id" />
 </resources>

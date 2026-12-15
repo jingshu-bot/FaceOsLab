@@ -1,0 +1,21 @@
+<resources>
+    <item type="id" name="settings" />
+    <item type="id" name="export" />
+    <item type="id" name="resource_open" />
+    <item type="id" name="queue_demo" />
+    <item type="id" name="task_monitor_open" />
+    <item type="id" name="performance" />
+    <item type="id" name="show_events" />
+    <item type="id" name="statusPanel" />
+    <item type="id" name="status" />
+    <item type="id" name="recovery" />
+    <item type="id" name="crash" />
+    <item type="id" name="dispatch_open" />
+    <item type="id" name="demo_cases" />
+    <item type="id" name="system_monitor" />
+    <item type="id" name="system_course" />
+    <item type="id" name="system_offline" />
+    <item type="id" name="system_history" />
+    <item type="id" name="system_continue" />
+    <item type="id" name="system_simulation" />
+</resources>

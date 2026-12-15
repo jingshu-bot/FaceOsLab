@@ -59,7 +59,9 @@ object EquipmentPageChecks {
                 if(ready)break
                 SystemClock.sleep(100)
             }
-            test.waitForIdleSync()
+            // StationView animates continuously. Wait for the data, not an idle render queue.
+            ui {check(field(eq,"busy")==false) {"Equipment data did not settle"}}
+            SystemClock.sleep(120)
         }
         fun grab(key:String) {
             waitPage()

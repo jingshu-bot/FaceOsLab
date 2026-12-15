@@ -31,8 +31,25 @@ object EquipmentChecks {
         val pool = Executors.newFixedThreadPool(2)
         try {
             val faces = FaceStore(context)
-            check(faces.enroll("甲",FloatArray(512) { 0.1f }))
-            check(faces.enroll("乙",FloatArray(512) { 0.2f }))
+            check(faces.enroll("甲",FloatArray(512).apply {this[1]=1f}))
+            check(faces.enroll("乙",FloatArray(512).apply {this[2]=1f}))
+            val original=faces.templates().getValue("甲").single()
+            val similar=original.copyOf().apply {this[30]=.2f}
+            val other=FloatArray(512).apply {this[31]=1f}
+            check(faces.checkPortrait("别名",similar)==FaceStore.Registration.SAME_FACE)
+            check(faces.register("别名",listOf(other,other,similar))==FaceStore.Registration.SAME_FACE)
+            check(faces.register("甲",listOf(other))==FaceStore.Registration.SAME_NAME)
+            check(FaceStore(context).names()==listOf("乙","甲"))
+            check(faces.templates().getValue("甲").single().contentEquals(original))
+            val simultaneous=CyclicBarrier(2)
+            val writes=listOf("别名一","别名二").map { alias ->
+                pool.submit<Boolean> {
+                    simultaneous.await(5,TimeUnit.SECONDS)
+                    FaceStore(context).enroll(alias,other)
+                }
+            }
+            check(writes.count { it.get(10,TimeUnit.SECONDS) }==1)
+            faces.delete(faces.names().single { it.startsWith("别名") })
             val now = System.currentTimeMillis()
             val reservation = EquipmentStore(context,db).use { store ->
                 val people = store.roster()
@@ -93,7 +110,7 @@ object EquipmentChecks {
                 val expired = store.snapshot(station,next.end)
                 check(expired.open.isEmpty() && expired.recent.first().state == "到期归还")
                 faces.delete("甲")
-                faces.enroll("甲",FloatArray(512) { 0.3f })
+                faces.enroll("甲",FloatArray(512).apply {this[3]=1f})
                 val oldOwner=reservation.owner
                 check(store.roster().getValue("甲")!=oldOwner)
                 // A v1.2.0 database keeps its applications and sessions through upgrade.
@@ -127,8 +144,8 @@ object EquipmentChecks {
                         arrayOf(owner,now+1000,now+900000))
                     sql.version=3
                 }
-                check(faces.enroll("丙",FloatArray(512){0.4f}))
-                check(faces.enroll("公开样例 · 测试",FloatArray(512){0.5f}))
+                check(faces.enroll("丙",FloatArray(512).apply {this[4]=1f}))
+                check(faces.enroll("公开样例 · 测试",FloatArray(512).apply {this[5]=1f}))
                 EquipmentStore(context,legacy).use {store->
                     val people=store.roster()
                     check("公开样例 · 测试" !in people)

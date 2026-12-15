@@ -5,9 +5,11 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import com.faceoslab.app.data.FaceStore.Registration
 import com.faceoslab.app.data.VerificationHistory
 import com.faceoslab.app.ui.MainActivity
 import java.io.File
@@ -19,7 +21,11 @@ object EnrollmentChecks {
         val before=VerificationHistory(ctx).use {it.count()}
         val screen=test.startActivitySync(Intent(ctx,MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
-        fun ui(block:()->Unit)=test.runOnMainSync(block)
+        fun ui(block:()->Unit) {
+            var failure:Throwable?=null
+            test.runOnMainSync {failure=runCatching(block).exceptionOrNull()}
+            failure?.let {throw it}
+        }
         fun field(name:String)=screen.javaClass.getDeclaredField(name).apply {isAccessible=true}.get(screen)
         fun views(v:View=screen.findViewById(R.id.root)):List<View> {
             if(!v.isShown)return emptyList()
@@ -37,7 +43,7 @@ object EnrollmentChecks {
             image.recycle()
         }
         var seq=1000L
-        fun event(step:Int) {
+        fun event(step:Int,warning:String=Registration.SAME_NAME.warning) {
             val b=Bundle().apply {
                 putLong("epoch",field("epoch") as Long)
                 putLong("seq",++seq)
@@ -45,10 +51,33 @@ object EnrollmentChecks {
                 putInt("enroll_step",step)
                 putBoolean("enrollment",true)
                 putBoolean("enrolled",step==3)
-                putString("note",if(step==0)"姓名重复" else "录入测试")
+                putString("note",if(step==0)warning else "录入测试")
             }
             screen.javaClass.getDeclaredMethod("handleEvent",Bundle::class.java)
                 .apply {isAccessible=true}.invoke(screen,b)
+        }
+        fun checkList() {
+            check(screen.findViewById<View>(R.id.enroll).isShown)
+            check(screen.findViewById<View>(R.id.nav_people).isShown)
+            check(views().filterIsInstance<TextView>().none {it.text=="开始人脸录入"})
+        }
+        fun rejectFace() {
+            ui {
+                checkList()
+                click(R.id.enroll)
+                views().filterIsInstance<EditText>().single().setText("另一个姓名")
+                views().filterIsInstance<CheckBox>().single().performClick()
+                label("开始人脸录入").performClick()
+            }
+            test.waitForIdleSync()
+            ui {
+                check(field("frames")!=null)
+                event(1);event(2);event(0,Registration.SAME_FACE.warning)
+                label(Registration.SAME_FACE.warning)
+                check(!screen.findViewById<View>(R.id.peoplePage).isShown)
+                check(screen.findViewById<View>(R.id.nav_records).isShown)
+                check(field("frames")==null && field("enrollmentLabel")==null)
+            }
         }
         try {
             ui {
@@ -69,9 +98,29 @@ object EnrollmentChecks {
                 label("请正对摄像头")
                 check(field("frames")!=null)
                 event(0)
-                label("姓名重复")
+                label(Registration.SAME_NAME.warning)
                 check(field("recognitionRequested")==false)
                 check(views().filterIsInstance<EditText>().single().text.toString()=="小林")
+                views().filterIsInstance<ImageButton>().single {it.contentDescription=="返回"}.performClick()
+                checkList()
+            }
+            rejectFace()
+            screenshot("duplicate")
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            test.waitForIdleSync()
+            rejectFace()
+            ui {
+                click(R.id.nav_records)
+                check(screen.findViewById<View>(R.id.records_shell).isShown)
+                check(views().filterIsInstance<TextView>().none {it.text=="开始人脸录入"})
+                click(R.id.nav_people)
+                checkList()
+            }
+            rejectFace()
+            ui {click(R.id.nav_people);checkList()}
+            rejectFace()
+            ui {
+                views().filterIsInstance<EditText>().single().setText("小林")
                 label("开始人脸录入").performClick()
             }
             SystemClock.sleep(1600)

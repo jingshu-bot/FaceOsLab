@@ -32,6 +32,30 @@ public class StorageInstrumentation extends Instrumentation {
     @Override public void onStart() {
         Bundle answer=new Bundle();
         try {
+            if("people_ui".equals(phase)) {
+                PeoplePageChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: people states, search, exact history, old template and enrollment handoff.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("records_ui".equals(phase)) {
+                RecordPageChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: records, search, counts, detail, export menu and equipment tabs. Synthetic events.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("preview_overlay".equals(phase)) {
+                PreviewOverlayChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: SCRFD preview, mirrored landmarks, box, confidence, latency and clearing.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("verify_ui".equals(phase)) {
+                VerificationPageChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: verification UI, three-frame confirmation, saved detail, retry and stop. Synthetic events.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
             if("enrollment".equals(phase)) {
                 EnrollmentChecks.INSTANCE.run(this);
                 answer.putString("stream","PASS: consent, blank name, duplicate retry, arrows, completion and verify handoff. Synthetic events, no verification records.");
@@ -113,6 +137,9 @@ public class StorageInstrumentation extends Instrumentation {
                         float[] vector;
                         try {vector=recognizer.embed(rgb);} finally {recognizer.close();}
                         check(sample.getName().equals(faces.match(vector,.6f).getFirst()),"Imported public sample not self-matching");
+                        check(faces.checkPortrait("重复录入测试",vector)==FaceStore.Registration.SAME_FACE,"Duplicate portrait accepted");
+                        check(!faces.enroll("重复录入测试",vector),"Renamed sample stored");
+                        check(!faces.names().contains("重复录入测试"),"Duplicate name persisted");
                     }
                 } finally { engine.close(); }
             }

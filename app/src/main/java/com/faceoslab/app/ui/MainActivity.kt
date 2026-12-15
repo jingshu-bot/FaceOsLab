@@ -31,12 +31,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var result: TextView
     private lateinit var status: TextView
     private lateinit var preview: PreviewView
-    private lateinit var overlay: OverlayView
+    private lateinit var panel: VerificationPanel
+    private var receipt:Bundle?=null
     private lateinit var registration:EnrollmentView
     private lateinit var glassUi: GlassUiController
     private lateinit var meter:ResourceMeter
     private lateinit var recovery:RecoveryPanel
     private lateinit var taskUi: TaskMonitorController
+    private lateinit var systemPanel:SystemPanel
+    private var aiPid:Int?=null
     private lateinit var experiments: ExperimentController
     private lateinit var history: VerificationHistory
     private lateinit var equipment: EquipmentController
@@ -59,7 +62,7 @@ class MainActivity : ComponentActivity() {
     private var lastLiveScore: Double?=null
     @Volatile private var enrollmentLabel: String?=null
     private var enrollmentStartedNs=0L
-    private var cancelEnrollmentDialog:AlertDialog?=null
+    private var cancelCaptureDialog:android.app.Dialog?=null
     private var roundId=0L
     private var uiTitle="准备核验"
     private var uiMessage="点击开始核验，仅支持单人"
@@ -97,7 +100,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState);setContentView(R.layout.activity_main)
         val root=findViewById<View>(R.id.root);val padding=(12*resources.displayMetrics.density).toInt()
         ViewCompat.setOnApplyWindowInsetsListener(root) { v,insets ->
-            val sys=insets.getInsets(WindowInsetsCompat.Type.systemBars());v.setPadding(padding+sys.left,padding+sys.top,padding+sys.right,padding+sys.bottom);insets
+            val sys=insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(padding+sys.left,padding+sys.top,padding+sys.right,padding+sys.bottom)
+            // Full-width headers extend behind system bars. Keep controls inside the safe area.
+            for(id in listOf(R.id.records_shell,R.id.people_shell,R.id.systemPage))findViewById<View>(id).apply {
+                updateLayoutParams<FrameLayout.LayoutParams> {
+                    setMargins(-v.paddingLeft,-v.paddingTop,-v.paddingRight,-v.paddingBottom)
+                }
+                setPadding(sys.left,sys.top,sys.right,sys.bottom)
+                (background as? android.graphics.drawable.LayerDrawable)?.setLayerHeight(1,sys.top)
+            }
+            insets
         }
         recognitionRequested=savedInstanceState?.getBoolean("recognition_requested") ?: false
         captureReturn=savedInstanceState?.getString("capture_return") ?: "verify"
@@ -119,9 +132,12 @@ class MainActivity : ComponentActivity() {
             uiTitle="录入已中断";uiMessage="页面重建后请在人员管理重新录入";uiStep=0
         }
         config=readConfig();metrics=SessionRecorder.get(config)
+        systemPanel=SystemPanel(this)
         result=findViewById(R.id.result);status=findViewById(R.id.status)
-        preview=findViewById(R.id.preview);overlay=findViewById(R.id.overlay)
-        preview.scaleType=PreviewView.ScaleType.FIT_CENTER
+        preview=findViewById(R.id.preview)
+        panel=VerificationPanel(this,disk,::showRecordDetail)
+        receipt=savedInstanceState?.getBundle("verification_receipt")
+        preview.scaleType=PreviewView.ScaleType.FILL_CENTER
         preview.implementationMode=PreviewView.ImplementationMode.COMPATIBLE
         findViewById<Button>(R.id.permission).setOnClickListener {
             if(finalizing==null) {
@@ -135,46 +151,39 @@ class MainActivity : ComponentActivity() {
             stopRecognition("核验已暂停，人员录入将单独开始")
             registration.form()
         }
-        findViewById<Button>(R.id.delete).setOnClickListener {
-            stopRecognition("核验已暂停")
-            inputName("删除模板","输入完整姓名") { client?.delete(it) }
-        }
         findViewById<Button>(R.id.toggle).setOnClickListener { glassUi.showPage("system") }
         findViewById<Button>(R.id.settings).setOnClickListener { whenIdle { settings() } }
         findViewById<Button>(R.id.export).setOnClickListener { export() }
         meter=ResourceMeter(window,disk)
-        recovery=RecoveryPanel(findViewById(R.id.recovery)) {metrics.record(it)}
-        findViewById<Button>(R.id.show_events).setOnClickListener {
-            val panel=findViewById<View>(R.id.statusPanel)
-            panel.isVisible=!panel.isVisible
-            (it as Button).text=if(panel.isVisible)"收起进程与线程明细" else "展开进程与线程明细"
-        }
-        findViewById<Button>(R.id.crash).isEnabled=BuildConfig.DEBUG
-        findViewById<Button>(R.id.crash).setOnClickListener {
+        recovery=RecoveryPanel(this,findViewById(R.id.recovery)) {metrics.record(it)}
+        findViewById<View>(R.id.crash).isEnabled=BuildConfig.DEBUG
+        findViewById<View>(R.id.crash).setOnClickListener {
             whenIdle {
-                AlertDialog.Builder(this).setTitle("AI 服务故障实验")
-                    .setMessage("将中断独立 AI 服务并自动重连，再用固定输入测试活体模型能否运行。不会生成核验记录。")
-                    .setPositiveButton("执行实验"){_,_->
-                        if(config.dual)recovery.start(client) else Toast.makeText(this,"请切换双进程后执行故障实验",Toast.LENGTH_LONG).show()
-                    }.setNegativeButton("取消",null).show()
+                LabSurface(this).confirm("中断 AI 服务？","仅限调试版双进程模式。本次使用固定输入，不生成核验记录。",
+                    listOf("1   中断服务" to "保留主进程","2   自动重连" to "确认新进程","3   模型自检" to "验证推理可用"),
+                    "执行实验","取消",false) {
+                    if(config.dual)recovery.start(client) else Toast.makeText(this,"请切换双进程后执行故障实验",Toast.LENGTH_LONG).show()
+                }
             }
         }
         history=VerificationHistory(this)
-        equipment=EquipmentController(this,disk,savedInstanceState,
+        equipment=EquipmentController(this,disk,history,savedInstanceState,
             { glassUi.showPage(it) },::startEquipmentCheck,
             {glassUi.showPage("people");registration.form()},
             {glassUi.showPage("records");glassUi.selectRecords("applications")},::showRecordDetail) { record,id ->
                 history.linkApplication(record,id)
                 historyRows=history.snapshot()
             }
-        findViewById<Button>(R.id.equipment_open).setOnClickListener {
-            if(recognitionRequested) stopRecognition()
-            glassUi.showPage("equipment")
-        }
-        glassUi=GlassUiController(this, { historyRows }, {
-            serviceStatus.substringAfter("模板=","").split("、").map { it.trim() }.filter { it.isNotBlank() }
-        }, savedInstanceState?.getString("ui_page") ?: "equipment", { page ->
+        findViewById<Button>(R.id.equipment_open).setOnClickListener {navigateTo("equipment")}
+        glassUi=GlassUiController(this,disk,history, { historyRows }, savedInstanceState?.getString("ui_page") ?: "equipment", { page ->
+            if(page!="people" && ::registration.isInitialized && registration.showing) {
+                if(enrollmentLabel!=null)stopRecognition(returnToOrigin=false)
+                else registration.close()
+            }
             if(page=="equipment" || page=="system") equipment.refresh()
+            if(page=="system" && ::experiments.isInitialized) {
+                if(systemPanel.inLab)experiments.resume() else refreshSystem()
+            }
             if(::experiments.isInitialized && experiments.isRunning() && page!="experiments")
                 experiments.cancel("已离开实验中心，未完成轮次取消")
             if(active && page in setOf("system","people") && client==null)ensureClient()
@@ -186,7 +195,11 @@ class MainActivity : ComponentActivity() {
             stopRecognition("采集已暂停，正在导入公开样例")
             client?.importSample(sampleId)
         }, { exportHistory() }, { showRecordDetail(it) }, { filter,query -> com.faceoslab.app.report.ReportActivity.history(this,filter,query) },
-            ::navigateTo,::goBack,{category,query->equipment.records(category,query)},::showPerson)
+            ::navigateTo,::goBack,{category,query->equipment.records(category,query)},{ name ->
+                val service=client
+                if(service!=null)service.delete(name)
+                else Toast.makeText(this,"服务尚未连接，请稍后重试",Toast.LENGTH_SHORT).show()
+            })
         glassUi.selectRecords(savedInstanceState?.getString("records_category") ?: "checks")
         glassUi.restore(savedInstanceState)
         registration=EnrollmentView(this,disk,::goBack,::beginEnrollment) {
@@ -194,32 +207,42 @@ class MainActivity : ComponentActivity() {
             glassUi.showPage("verify")
             startRecognition()
         }
-        registration.restore(savedInstanceState)
+        if(glassUi.currentPage=="people")registration.restore(savedInstanceState)
         taskUi=TaskMonitorController(this,{
             if(it=="tasks" && glassUi.currentPage=="task_detail")glassUi.showPage(glassUi.parentOfDetail())
             else navigateTo(it)
         },{
             captureReturn="verify";startRecognition()
         },{ stopRecognition() })
-        experiments=ExperimentController(this,{glassUi.showPage(it)},{
-            stopRecognition("采集已停止，准备离线评测");stopPipeline()
+        experiments=ExperimentController(this,systemPanel,{glassUi.showPage(it)},{
+            if(recognitionRequested)stopRecognition("采集已停止，准备实验",reconnect=false)
+            else stopPipeline()
         },{config}) {encoded->
-            taskUi.showArchived(TaskArchive.decode(encoded))
+            taskUi.showArchived(TaskArchive.decode(encoded),"前摄实验")
             glassUi.showPage("task_detail")
         }
-        findViewById<Button>(R.id.experiment_open).setOnClickListener {
-            whenIdle { stopRecognition("采集已停止，进入实验中心");glassUi.showPage("experiments");experiments.resume() }
+        systemPanel.onChange={
+            if(systemPanel.inLab)experiments.resume() else refreshSystem()
         }
+        if(savedInstanceState?.getBoolean("system_lab")==true)systemPanel.select(true)
+        if(glassUi.currentPage=="experiments" ||
+            (glassUi.currentPage=="task_detail" && glassUi.parentOfDetail()=="experiments"))
+            experiments.restore(savedInstanceState)
+        if(glassUi.currentPage=="task_detail")taskUi.restore(savedInstanceState,glassUi.parentOfDetail())
         findViewById<Button>(R.id.task_monitor_open).setOnClickListener {
             navigateTo("tasks");refreshTaskMonitor()
         }
-        findViewById<Button>(R.id.resource_open).setOnClickListener { whenIdle { equipment.monitor() } }
+        findViewById<View>(R.id.resource_open).setOnClickListener { whenIdle { equipment.monitor() } }
         findViewById<Button>(R.id.queue_demo).setOnClickListener { whenIdle { QueueDemo(this).show() } }
         findViewById<Button>(R.id.dispatch_open).setOnClickListener { whenIdle { equipment.comparison() } }
         disk.execute {
             runCatching { history.snapshot() }.onSuccess { rows ->
                 historyRows=rows
-                main.post { if(!isDestroyed) glassUi.refreshRecords() }
+                val restored=savedInstanceState?.getBundle("verification_receipt")?.getString("record_id")
+                main.post { if(!isDestroyed) {
+                    glassUi.refreshRecords()
+                    if(restored!=null)markReceipt(restored,rows.any { it.getString("record_id")==restored })
+                } }
             }.onFailure { main.post { if(!isDestroyed) storageError("历史记录读取失败",it) } }
         }
         present(uiTitle,uiMessage,uiStep)
@@ -236,6 +259,9 @@ class MainActivity : ComponentActivity() {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         if(::glassUi.isInitialized) outState.putString("ui_page",glassUi.currentPage)
+        outState.putBoolean("system_lab",systemPanel.inLab)
+        experiments.save(outState)
+        if(glassUi.currentPage=="task_detail")taskUi.save(outState)
         equipment.save(outState)
         glassUi.save(outState)
         registration.save(outState)
@@ -246,6 +272,7 @@ class MainActivity : ComponentActivity() {
         outState.putString("verification_mode",(previousMode ?: verification.mode).name)
         verification.snapshot()?.takeIf {booking==null && finalizing==null}?.let {
             outState.putString("verified_name",it.name)
+            outState.putBundle("verification_receipt",receipt)
             outState.putFloatArray("verified_embedding",it.embedding)
             outState.putString("verified_message",it.message)
             outState.putString("verified_outcome",it.outcome.name)
@@ -256,6 +283,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStop() {
         active=false
+        cancelCaptureDialog?.dismiss()
         equipment.dismissOptions()
         if(booking!=null) {
             val request=booking!!
@@ -264,11 +292,9 @@ class MainActivity : ComponentActivity() {
         }
         if(::experiments.isInitialized)experiments.cancel()
         if(enrollmentLabel!=null) {
-            cancelEnrollmentDialog?.dismiss()
             registration.form(enrollmentLabel.orEmpty(),warning="采集已中断，请重新开始")
             enrollmentLabel=null;recognitionRequested=false;verification.cancel()
             present("录入已中断","请在人员管理重新录入，本次不生成核验记录")
-            glassUi.showPage("people")
         }
         stopPipeline();main.removeCallbacks(tick);super.onStop()
     }
@@ -302,7 +328,10 @@ class MainActivity : ComponentActivity() {
         } else action()
     }
     private fun navigateTo(target: String) {
-        if(target==glassUi.currentPage)return
+        if(target==glassUi.currentPage) {
+            if(target=="people" && registration.showing)goBack()
+            return
+        }
         if(finalizing!=null) {
             Toast.makeText(this,"正在保存本次设备操作，请稍候",Toast.LENGTH_SHORT).show()
             return
@@ -310,13 +339,11 @@ class MainActivity : ComponentActivity() {
         val leaveCapture=booking!=null || enrollmentLabel!=null ||
             (recognitionRequested && target !in setOf("system","tasks","task_detail","verify"))
         if(leaveCapture) {
-            AlertDialog.Builder(this).setTitle(if(enrollmentLabel!=null)"中断本次录入？" else "取消本次核验？")
-                .setMessage(if(enrollmentLabel!=null)"未完成的三角度采集不会保存。" else "取消不生成失败记录，已有申请会保留。")
-                .setPositiveButton("离开"){_,_->
-                    stopRecognition(returnToOrigin=false)
-                    if(target=="equipment")equipment.overview()
-                    glassUi.showPage(target)
-                }.setNegativeButton("继续当前操作",null).show()
+            confirmInterruption {
+                stopRecognition(returnToOrigin=false)
+                if(target=="equipment")equipment.overview()
+                glassUi.showPage(target)
+            }
         } else {
             if(target=="equipment")equipment.overview()
             glassUi.showPage(target)
@@ -332,16 +359,10 @@ class MainActivity : ComponentActivity() {
         if(booking!=null || enrollmentLabel!=null) {
             val request=booking
             val destination=if(request!=null)"equipment" else "people"
-            val dialog=AlertDialog.Builder(this).setTitle(if(request!=null)"取消本次设备核验？" else "中断本次录入？")
-                .setMessage(if(request!=null)"已有申请保留，不生成失败记录。" else "未完成的采集不会保存。")
-                .setPositiveButton("确认返回"){_,_->
-                    stopRecognition(returnToOrigin=false)
-                    if(request!=null)equipment.interrupted(request,"核验已取消，原状态保留")
-                    else glassUi.showPage(destination)
-                }.setNegativeButton("继续",null).show()
-            if(request==null) {
-                cancelEnrollmentDialog=dialog
-                dialog.setOnDismissListener {cancelEnrollmentDialog=null}
+            confirmInterruption {
+                stopRecognition(returnToOrigin=false)
+                if(request!=null)equipment.interrupted(request,"核验已取消，原状态保留")
+                else glassUi.showPage(destination)
             }
             return
         }
@@ -349,30 +370,8 @@ class MainActivity : ComponentActivity() {
             "equipment" -> if(!equipment.back())finish()
             "task_detail" -> glassUi.showPage(glassUi.parentOfDetail())
             "tasks","experiments" -> navigateTo("system")
+            "system" -> if(systemPanel.inLab)systemPanel.select(false) else navigateTo("equipment")
             else -> navigateTo("equipment")
-        }
-    }
-    private fun showPerson(name: String) {
-        disk.execute {
-            val count=runCatching {com.faceoslab.app.data.FaceStore(applicationContext).templates()[name]?.size}
-            main.post {
-                if(isDestroyed)return@post
-                val avatar=ImageView(this).apply {
-                    com.faceoslab.app.data.PersonAvatar.load(this@MainActivity,name)?.let {setImageBitmap(it)}
-                        ?: setImageResource(R.drawable.fol_color_profile)
-                    adjustViewBounds=true;maxHeight=(160*resources.displayMetrics.density).toInt()
-                    scaleType=ImageView.ScaleType.FIT_CENTER
-                }
-                AlertDialog.Builder(this).setTitle(name).setView(avatar)
-                    .setMessage("人脸模板："+(count.getOrNull()?.toString() ?: "未读取")+" 份\n头像为录入资料，不是核验抓拍。\n删除后历史保留，未使用的旧申请可能失效。")
-                    .setPositiveButton("关闭",null)
-                    .setNegativeButton("删除人员"){_,_->
-                        AlertDialog.Builder(this).setTitle("删除 "+name+"？")
-                            .setMessage("删除本机模板与头像，历史记录保留。")
-                            .setPositiveButton("确认删除"){_,_->client?.delete(name)}
-                            .setNegativeButton("取消",null).show()
-                    }.show()
-            }
         }
     }
     private fun storageError(title: String,cause: Throwable) {
@@ -389,8 +388,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun present(title: String,message: String,step: Int=0) {
         uiTitle=title;uiMessage=message;uiStep=step
-        result.text=message
-        if(::glassUi.isInitialized) glassUi.setVerificationState(title,step)
+        if(enrollmentLabel==null)panel.message(title,message,step,confirmation.count)
     }
     private fun startRecognition(resetSession: Boolean=true) {
         if(::experiments.isInitialized && experiments.isRunning()) {
@@ -422,6 +420,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun beginEnrollment(name: String) {
+        if(glassUi.currentPage!="people")glassUi.showPage("people")
         captureReturn="people"
         stopPipeline();verification.cancel()
         enrollmentLabel=name;enrollmentStep=0;enrollmentStartedNs=Events.now();enrollName.set(name)
@@ -430,14 +429,15 @@ class MainActivity : ComponentActivity() {
         present("录入 1/3 · 正脸","正在为 $name 采集正脸。\n"+QualityRules.instruction(0)+"\n三步全部完成后才保存人员")
         requestCapture()
     }
-    private fun stopRecognition(message: String="本轮已取消，不生成核验记录。点击开始核验可重新开始",returnToOrigin: Boolean=true) {
+    private fun stopRecognition(message: String="本轮已取消，不生成核验记录。点击开始核验可重新开始",returnToOrigin: Boolean=true,reconnect:Boolean=true) {
+        cancelCaptureDialog?.dismiss()
         val cancelBooking=booking
         val wasEnrolling=enrollmentLabel!=null
         if(wasEnrolling)registration.close()
         booking=null
         recognitionRequested=false;enrollmentLabel=null;verification.cancel()
         restoreStandaloneMode()
-        stopPipeline();if(active) ensureClient()
+        stopPipeline();if(active && reconnect) ensureClient()
         updateRecognitionControls();present("核验已停止",message)
         if(returnToOrigin && active) {
             if(cancelBooking!=null)equipment.interrupted(cancelBooking,"核验已取消，原状态保留")
@@ -446,12 +446,10 @@ class MainActivity : ComponentActivity() {
     }
     private fun endEnrollment(title: String,message: String,avatarSaved:Boolean?=null) {
         val value=enrollmentLabel ?: return
-        cancelEnrollmentDialog?.dismiss()
+        cancelCaptureDialog?.dismiss()
         recognitionRequested=false;enrollmentLabel=null;verification.cancel()
         stopPipeline();if(active) ensureClient()
         updateRecognitionControls();present(title,message,2)
-        glassUi.refreshPeople()
-        glassUi.showPage("people")
         if(avatarSaved!=null)registration.done(value,avatarSaved)
         else registration.form(value,true,message)
     }
@@ -462,62 +460,39 @@ class MainActivity : ComponentActivity() {
     }
     private fun chooseVerificationMode() {
         if(recognitionRequested || booking!=null || finalizing!=null)return
-        val labels=arrayOf("单次核验：本轮结束后停止（默认）","连续核验：通过后等待换人，未通过仍停止")
-        AlertDialog.Builder(this).setTitle("选择核验模式")
-            .setSingleChoiceItems(labels,verification.mode.ordinal) {dialog,which ->
-                verification.selectMode(VerificationSession.Mode.entries[which])
-                updateRecognitionControls();dialog.dismiss()
-            }.setNegativeButton("取消",null).show()
+        LabSurface(this).choose("核验模式",listOf(
+            "单次核验" to "本轮结束后停止，适合个人使用。",
+            "连续核验" to "通过后等待换人，未通过或超时则停止。"),
+            verification.mode.ordinal,"设备申请和上机核验仍按单次执行。","使用") {
+            verification.selectMode(VerificationSession.Mode.entries[it])
+            updateRecognitionControls()
+        }
+    }
+    private fun confirmInterruption(leave:()->Unit) {
+        val op=if(enrollmentLabel!=null)"录入" else "核验"
+        val impact=when {
+            enrollmentLabel!=null -> listOf("已采集角度" to "不保存，下次重新采集")
+            booking!=null -> listOf("已有设备申请" to "保留，叫号倒计时继续")
+            else -> emptyList()
+        }
+        cancelCaptureDialog=LabSurface(this).confirm("取消本次$op？",
+            "采集将停止，本次取消不计入失败记录。",impact,"取消$op","继续$op",run=leave).apply {
+            setOnDismissListener {if(cancelCaptureDialog===this)cancelCaptureDialog=null}
+        }
     }
     private fun updateRecognitionControls() {
         val completed=verification.snapshot()
-        val continuous=verification.mode==VerificationSession.Mode.CONTINUOUS
-        findViewById<Button>(R.id.verification_mode).apply {
-            visibility=if(booking!=null || finalizing!=null || enrollmentLabel!=null)View.GONE else View.VISIBLE
-            text=if(continuous) "连续核验 ▾" else "单次核验（默认） ▾"
-            isEnabled=!recognitionRequested
-        }
-        findViewById<TextView>(R.id.verification_mode_hint).text=when {
-            booking!=null -> booking!!.label
-            enrollmentLabel!=null -> "人员录入单独进行，三步全部完成后保存，不生成核验记录。"
-            continuous -> "需点击开始；通过后低频等待换人。未通过或超时后停止。"
-            else -> "每次点击核验一轮，结果保存后停止。主动停止不生成记录。"
-        }
-        val request=booking ?: finalizing
-        findViewById<TextView>(R.id.verify_title).text=when {
-            request!=null -> request.action.title+" · 本人核验"
-            enrollmentLabel!=null -> "人员录入"
-            else -> "独立身份核验"
-        }
-        findViewById<TextView>(R.id.verify_context).text=when {
-            request!=null -> request.context
-            enrollmentLabel!=null -> "录入 "+enrollmentLabel+" · 正脸 → 预览左侧 → 预览右侧\n三步全部完成才保存，不生成核验记录"
-            else -> "本次仅确认身份，不分配设备。需要上机请从设备页进入。"
-        }
-        findViewById<Button>(R.id.permission).apply {
-            isEnabled=finalizing==null && (!recognitionRequested || completed!=null)
-            text=when {
-                finalizing!=null -> "正在保存结果"
-                enrollmentLabel!=null -> "录入中"
-                completed?.passed==true && recognitionRequested -> "再次核验"
-                completed?.passed==true -> "开始下一次核验"
-                completed!=null -> "重新核验"
-                recognitionRequested -> "核验中"
-                else -> "开始本次核验"
-            }
-        }
-        findViewById<Button>(R.id.stop_recognition).isEnabled=recognitionRequested
-        findViewById<TextView>(R.id.recognition_paused).apply {
-            visibility=if(recognitionRequested) View.GONE else View.VISIBLE
-            text=if(completed!=null) "本轮已结束 · 相机已停止" else "相机未采集"
-        }
+        if(completed==null)receipt=null
+        panel.controls(recognitionRequested, verification.mode==VerificationSession.Mode.CONTINUOUS,
+            booking ?: finalizing,finalizing!=null,completed,receipt)
+        if(enrollmentLabel==null)panel.message(uiTitle,uiMessage,uiStep,confirmation.count)
     }
     private fun ensureClient() {
         if(client!=null) return
         client=AiServiceClient(this,config) { b->
             val event=b.getString("event")
             recovery.observe(b,client)
-            if(event=="disconnected")serviceStatus="等待重连"
+            if(event=="disconnected"){serviceStatus="等待重连";aiPid=null}
             // Template and system status remain available while camera capture is stopped.
             if(event in setOf("status","deleted","sample_imported","sample_error") ||
                 (recognitionRequested && epoch!=0L && b.getLong("epoch")==epoch)) handleEvent(b)
@@ -546,9 +521,10 @@ class MainActivity : ComponentActivity() {
                     registration.quality(f.quality)
                     return@post
                 }
-                overlay.frame=f
+                panel.showDetection(f)
                 lastQuality=f.quality
-                findViewById<TextView>(R.id.quality_checklist).text=f.quality?.let { it.checklist()+"\n"+it.hint } ?: "正在检查采集条件"
+                if(f.quality?.accepted==true && verification.snapshot()==null && uiStep==0)
+                    present("正在确认活体","请保持正脸和稳定",1)
                 if(f.quality?.accepted==false && verification.snapshot()==null) {
                     lastNoFace=f.seq
                     confirmation.clear()
@@ -582,15 +558,17 @@ class MainActivity : ComponentActivity() {
         }.also { it.start() }
     }
     private fun stopPipeline() {
+        panel.clearDetection()
         if(epoch!=0L) {metrics.end();metrics.monitor.end(Events.now())}
-        meter.reset(false);recovery.reset();serviceStatus="等待服务状态"
+        meter.reset(false);recovery.reset();aiPid=null;serviceStatus="等待服务状态"
         epoch=0;camera?.close();camera=null;frames?.close();frames=null
         client?.close();client=null
-        enrollName.set("");overlay.frame=null
+        enrollName.set("")
     }
     private fun handleEvent(b: Bundle) {
         val event=b.getString("event")
         if(event=="status") {
+            aiPid=b.getInt("pid").takeIf {it>0}
             serviceStatus=b.getString("note").orEmpty()
             if(recognitionRequested || glassUi.currentPage=="system")meter.sample(b,epoch) {
                 if(epoch!=0L && it.getLong("epoch")==epoch)metrics.record(it)
@@ -650,7 +628,7 @@ class MainActivity : ComponentActivity() {
         if(event=="live_pass" && verification.snapshot()==null) {
             liveObservations++;lastLiveScore=b.getDouble("score")
             verification.noteLivePass()
-            present("正在确认身份","活体本帧通过，正在匹配已登记人员",1)
+            present("正在确认身份","活体本帧通过，正在匹配已登记人员",2)
         }
         if(event=="recognized" && !b.getBoolean("enrollment")) {
             if(seq==lastDecision) return
@@ -669,7 +647,7 @@ class MainActivity : ComponentActivity() {
             val accepted=confirmation.observe(FrameConfirmation.Sample(seq,if(frameNs>0) frameNs else Events.now(),name,
                 b.getDouble("similarity"),b.getDouble("score"),b.getFloatArray("embedding")),config.matchThreshold)
             if(!accepted) {
-                present("多帧确认 ${confirmation.count}/3","请保持正脸和稳定，正在累计一致的身份结果",1)
+                present("多帧确认 ${confirmation.count}/3","请保持正脸和稳定，正在累计一致的身份结果",2)
                 display(b);return
             }
             val evidence=confirmation.snapshot()
@@ -681,7 +659,14 @@ class MainActivity : ComponentActivity() {
         if(event in setOf("error","timeout","busy") && verification.snapshot()==null)
             present("正在继续核验",b.getString("note").orEmpty()+"\n本轮超时前将继续尝试",1)
     }
+    private fun markReceipt(id:String?,saved:Boolean) {
+        val current=receipt ?: return
+        if(current.getString("record_id")!=id)return
+        current.putBoolean(if(saved)"saved" else "failed",true)
+        updateRecognitionControls()
+    }
     private fun finishRound(outcome: VerificationSession.Outcome,source: Bundle?) {
+        cancelCaptureDialog?.dismiss()
         val name=source?.getString("note") ?: "未确认"
         val message=when(outcome) {
             VerificationSession.Outcome.PASSED -> "$name，核验通过"
@@ -726,6 +711,12 @@ class MainActivity : ComponentActivity() {
         val request=booking
         booking=null
         finalizing=request
+        if(request==null)receipt=Bundle().apply {
+            putString("record_id",record.getString("record_id"))
+            putLong("recorded_at_ms",record.getLong("recorded_at_ms"))
+            putDouble("round_ms",record.getDouble("round_ms"))
+            putBoolean("continuous",verification.mode==VerificationSession.Mode.CONTINUOUS)
+        }
         disk.execute {
             runCatching { history.append(record);history.snapshot() }.onSuccess { rows ->
                 historyRows=rows
@@ -754,6 +745,7 @@ class MainActivity : ComponentActivity() {
                 main.post {
                     if(!isDestroyed) {
                         glassUi.refreshRecords()
+                        if(request==null)markReceipt(recordId,true)
                         if(request!=null && allocation!=null) {
                             finalizing=null
                             verification.cancel()
@@ -774,6 +766,7 @@ class MainActivity : ComponentActivity() {
                         captureReturn="verify";updateRecognitionControls()
                         equipment.interrupted(request,"记录保存失败，未执行设备操作。请重试。")
                     }
+                    if(request==null)markReceipt(record.getString("record_id"),false)
                     storageError("本次核验记录未保存",cause)
                 }
             } }
@@ -805,6 +798,7 @@ class MainActivity : ComponentActivity() {
         if(!active) return
         checkRoundDeadline();client?.poll()
         equipment.tick()
+        glassUi.checkRecordDate()
         val phase=when {
             enrollmentLabel!=null -> "人员录入中"
             !recognitionRequested -> "已停止"
@@ -814,16 +808,18 @@ class MainActivity : ComponentActivity() {
         if(glassUi.currentPage in setOf("system","people") && Events.now()-lastStatusRefreshNs>=1_400_000_000L) {
             lastStatusRefreshNs=Events.now()
             findViewById<TextView>(R.id.performance).text="$phase  ·  ${if(config.dual)"双进程" else "单进程"}\n"+metrics.overview()
-            if(!findViewById<View>(R.id.statusPanel).isVisible) {
-                findViewById<TextView>(R.id.main_pid).text=android.os.Process.myPid().toString()
-                findViewById<TextView>(R.id.ai_pid).text=Regex("pid=(\\d+)").find(serviceStatus)?.groupValues?.get(1) ?: "—"
-            }
-            if(glassUi.currentPage=="people" || findViewById<View>(R.id.statusPanel).isVisible)
+            if(glassUi.currentPage=="system")refreshSystem()
+            if(glassUi.currentPage=="people" || systemPanel.showingEvents) {
                 status.text="采集 $phase\n配置 ${config.label()}\n主进程 ${meter.description}\n服务 ${client?.state} 请求=${client?.requests} 连接次数=${client?.reconnects}\n${frames?.snapshot() ?: "相机与检测已停止"}\n$serviceStatus\n${metrics.summary()}\n端到端=单帧回调后UI赋值；整轮耗时另见 round_ms\n单进程服务PID应等于主PID 双进程应不同"
+                systemPanel.events(meter.description,status.text.toString())
+            }
         }
         refreshTaskMonitor()
         main.postDelayed(this,700)
     } }
+    private fun refreshSystem() {
+        systemPanel.refresh(config,client?.state ?: "未连接",aiPid,metrics)
+    }
     private fun refreshTaskMonitor() {
         if(::taskUi.isInitialized && glassUi.currentPage in setOf("tasks","task_detail"))
             taskUi.refresh(metrics.monitor.snapshot(),config,recognitionRequested,client?.state ?: "未连接",metrics.overview())
@@ -844,83 +840,27 @@ class MainActivity : ComponentActivity() {
     }
     private fun showLoadedRecord(record: Bundle) {
         val details=runCatching { JSONObject(record.getString("details") ?: "{}") }.getOrDefault(JSONObject())
-        val text=buildString {
-            appendLine("用途："+when(record.getString("purpose")) {
-                "equipment" -> "设备上机 · 申请 A-"+record.getLong("booking_id")
-                "standalone" -> "独立身份核验"
-                else -> "旧记录未保存用途"
-            })
-            appendLine("结果："+when(record.getString("decision")) {
-                "passed" -> "核验通过 · "+record.getString("note")
-                "unknown" -> "身份未确认";"live_failed" -> "本轮未能确认活体";else -> "采集超时"
-            })
-            appendLine("整轮耗时：%.1f ms".format(record.getDouble("round_ms")))
-            if(record.containsKey("score")) appendLine("确认帧平均活体分数：%.3f".format(record.getDouble("score")))
-            if(record.containsKey("similarity")) appendLine("确认帧平均身份分数：%.3f".format(record.getDouble("similarity")))
-            if(details.has("version")) {
-                appendLine("一致确认帧：${details.optInt("valid_frames")}/3")
-                appendLine("活体观测帧：${details.optInt("live_observations")}")
-                if(details.has("last_live_score")) appendLine("最近活体分数：%.3f".format(details.optDouble("last_live_score")))
-                appendLine("当时阈值：活体 %.2f / 身份 %.2f".format(details.optDouble("live_threshold"),details.optDouble("identity_threshold")))
-                appendLine("最后采集条件："+details.optString("quality_hint"));appendLine(details.optString("quality_checklist"))
-            } else appendLine("旧版记录未保存采样详情和任务时间线。")
-            appendLine("分数是模型输出，不是身份为真的概率。")
-        }
         val tasks=details.optJSONArray("tasks") ?: JSONArray()
-        lateinit var dialog: AlertDialog
-        val actions=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
-        actions.addView(Button(this).apply {
-            this.text="导出本次核验 PDF";this.id=R.id.record_pdf
-            setOnClickListener {com.faceoslab.app.report.ReportActivity.single(this@MainActivity,record.getString("record_id")!!)}
-        })
-        if(record.containsKey("booking_id"))
-            actions.addView(Button(this).apply {
-                this.text="查看关联申请"
-                setOnClickListener {dialog.dismiss();equipment.open(record.getLong("booking_id"),glassUi.currentPage)}
+        RecordDialogs(this,disk).detail(record,details,
+            booking={equipment.open(it,glassUi.currentPage)},
+            retry={whenIdle {captureReturn="verify";glassUi.showPage("verify");startRecognition()}},
+            timeline={
+                fun open(i:Int)=taskUi.showArchived(TaskArchive.decode(tasks.getJSONObject(i)))
+                if(tasks.length()==1)open(0) else with(LabSurface(this)) {
+                    val p=Panel("选择采样帧")
+                    p.body.note("点击一帧查看当时的处理时间线。")
+                    repeat(tasks.length()) { i ->
+                        p.body.block(paper) {
+                            pair("第 ${tasks.getJSONObject(i).optLong("seq")} 帧","查看时间线  ›")
+                            setOnClickListener {p.close();open(i)}
+                        }
+                    }
+                    p.show()
+                }
             })
-        dialog=AlertDialog.Builder(this).setTitle("核验详情").setMessage(text)
-            .setView(actions)
-            .setPositiveButton("关闭",null)
-            .setNeutralButton("任务时间线") { _,_ ->
-                if(tasks.length()==0) AlertDialog.Builder(this).setMessage("本条记录没有可用的任务时间线").setPositiveButton("知道了",null).show()
-                else AlertDialog.Builder(this).setTitle("选择采样帧").setItems((0 until tasks.length()).map {
-                    "帧 #${tasks.getJSONObject(it).optLong("seq")}" }.toTypedArray()) { _,i ->
-                    taskUi.showArchived(TaskArchive.decode(tasks.getJSONObject(i)))
-                }.show()
-            }.setNegativeButton("独立核验一次") { _,_ ->
-                whenIdle {captureReturn="verify";glassUi.showPage("verify");startRecognition()}
-            }.create()
-        dialog.show()
-    }
-    private fun inputName(title: String,message: String,fn: (String)->Unit) {
-        val input=EditText(this).apply { hint="姓名 最多32字";setSingleLine(true) }
-        AlertDialog.Builder(this).setTitle(title).setMessage(message).setView(input)
-            .setPositiveButton("确认") { _,_-> val name=input.text.toString().trim();if(name.length in 1..32) fn(name) else result.text="请输入1至32字姓名" }
-            .setNegativeButton("取消",null).show()
     }
     private fun settings() {
-        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(32,12,32,12) }
-        val dual=CheckBox(this).apply { text="独立AI进程";isChecked=config.dual };box.addView(dual)
-        val opt=CheckBox(this).apply { text="加载MiniFAS图优化模型 须先导出";isChecked=config.optimized };box.addView(opt)
-        fun field(label: String,value: String): EditText {
-            box.addView(TextView(this).apply { text=label })
-            return EditText(this).apply { setText(value);setSingleLine(true);box.addView(this) }
-        }
-        val det=field("检测线程 1 2 4",config.detectThreads.toString())
-        val live=field("活体线程 1 2",config.liveThreads.toString())
-        val cap=field("每段在途上限 建议2 对照8",config.capacity.toString())
-        val interval=field("采样间隔毫秒 默认120",config.intervalMs.toString())
-        val mt=field("身份余弦阈值 待校准",config.matchThreshold.toString())
-        val lt=field("活体阈值 待校准",config.liveThreshold.toString())
-        AlertDialog.Builder(this).setTitle("实验配置 修改后重启流水线").setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("应用") { _,_->
-                val d=det.text.toString().toIntOrNull();val l=live.text.toString().toIntOrNull()
-                val c=cap.text.toString().toIntOrNull();val i=interval.text.toString().toLongOrNull()
-                val m=mt.text.toString().toFloatOrNull();val t=lt.text.toString().toFloatOrNull()
-                if(d !in listOf(1,2,4) || l !in listOf(1,2) || c !in 1..8 || i==null || i !in 0..1000 || m==null || !m.isFinite() || m !in -1f..1f || t==null || !t.isFinite() || t !in 0f..1f) {
-                    result.text="配置无效 请检查范围";return@setPositiveButton
-                }
-                val newConfig=LabConfig(dual.isChecked,d!!,l!!,c!!,i,m,t,opt.isChecked)
+        ConfigPanel(this).open(config) { newConfig ->
                 val next={
                     stopPipeline();enrollmentLabel=null;verification.cancel();config=newConfig
                     getPreferences(0).edit().putBoolean("dual",config.dual).putInt("det",config.detectThreads)
@@ -933,9 +873,11 @@ class MainActivity : ComponentActivity() {
                 }
                 // Export previous configuration before clearing its in-memory sample ring.
                 disk.execute { val saved=runCatching { metrics.export(this) };main.post {
-                    if(saved.isSuccess) next() else result.text="旧数据导出失败 请先重试导出CSV"
+                    if(!isDestroyed) {
+                        if(saved.isSuccess)next() else storageError("旧数据导出失败",saved.exceptionOrNull()!!)
+                    }
                 } }
-            }.setNegativeButton("取消",null).show()
+        }
     }
     private fun readConfig(): LabConfig {
         val p=getPreferences(0)
@@ -948,7 +890,14 @@ class MainActivity : ComponentActivity() {
             p.getInt("cap",2),p.getLong("interval",120),p.getFloat("mt",.6f),
             p.getFloat("lt",LabConfig.DEFAULT_LIVE_THRESHOLD),p.getBoolean("opt",false))
     }
-    private fun export() { val current=metrics;disk.execute { val r=runCatching { current.export(this) };main.post { result.text=r.fold({"已导出 ${it.absolutePath}\n使用ADB拉取 详见README"},{"导出失败 ${it.message}"}) } } }
+    private fun export() {
+        val current=metrics
+        disk.execute {
+            val message=runCatching {current.export(this)}.fold(
+                {"已导出 ${it.absolutePath}"},{"导出失败 ${it.message}"})
+            main.post {if(!isDestroyed)Toast.makeText(this,message,Toast.LENGTH_LONG).show()}
+        }
+    }
 }
 
 /** Retain recorded samples through Activity recreation, while each new camera session gets a fresh epoch. */

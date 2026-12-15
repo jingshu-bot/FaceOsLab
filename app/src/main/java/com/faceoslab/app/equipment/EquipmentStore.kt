@@ -118,6 +118,9 @@ class EquipmentStore(context: Context,file: String="equipment.db") :
         val sort=if(usage)"entered" else "starts"
         val filters=mutableListOf("instr(lower(name),lower(?))>0")
         val args=mutableListOf(query)
+        query.removePrefix("申请").trim().uppercase().removePrefix("A-").toLongOrNull()?.let {
+            filters.add("id=?");args.add(it.toString())
+        }
         for(s in match) {filters.add("device=?");args.add(s.name)}
         return bookings("$where AND ("+filters.joinToString(" OR ")+") ORDER BY $sort DESC,id DESC LIMIT ${PAGE_SIZE+1} OFFSET ${page*PAGE_SIZE}",*args.toTypedArray())
     }

@@ -1,38 +1,22 @@
 package com.faceoslab.app.equipment
 
 import android.app.Activity
-import android.app.AlertDialog
+import com.faceoslab.app.ui.LabSurface
 import android.widget.*
-import com.faceoslab.app.R
 
 /** Virtual time, in-memory jobs only. No camera, database or verification records. */
-class QueueDemo(private val activity: Activity) {
-    private val box=LinearLayout(activity).apply {orientation=LinearLayout.VERTICAL}
-    private val scroll=ScrollView(activity).apply { addView(box) }
+internal class QueueDemo(activity:Activity):LabSurface(activity) {
+    private val page=Panel("模拟多人竞争",true)
+    private val box=page.body
     private var policy=Dispatch.Policy.FIFO
     private val initial=3_600_000L
     private var now=initial
     private var rows=emptyList<Booking>()
     private val people=mapOf("小林" to "a","小许" to "b","小陈" to "c","小周" to "d")
     private val log=mutableListOf<String>()
-    private fun dp(n: Int)=(n*activity.resources.displayMetrics.density).toInt()
-    private fun line(value: String,accent: Boolean=false) {
-        box.addView(TextView(activity).apply {
-            text=value;textSize=if(accent)16f else 13f
-            setTextColor(if(accent)0xff335fe5.toInt() else 0xff344961.toInt())
-            setPadding(0,dp(6),0,dp(6))
-        })
-    }
-    private fun action(title: String,primary: Boolean=false,run: ()->Unit) {
-        box.addView(Button(activity,null,0,if(primary)R.style.GlassButton else R.style.GlassSecondaryButton).apply {
-            text=title;setOnClickListener {run()}
-        },LinearLayout.LayoutParams(-1,-2).apply {topMargin=dp(6)})
-    }
     fun show() {
-        box.setPadding(dp(20),dp(6),dp(20),dp(18))
         reset()
-        AlertDialog.Builder(activity).setTitle("单人演示 · 模拟数据").setView(scroll)
-            .setPositiveButton("结束演示",null).show()
+        page.show()
     }
     private fun reset() {
         now=initial
@@ -56,38 +40,61 @@ class QueueDemo(private val activity: Activity) {
         val board=Board(people,rows.filter {it.active || it.pending},emptyList(),now,policy)
         val current=board.current
         val next=board.next
-        line("虚拟时间 +"+Booking.duration(now-initial)+" · 仅在本窗口运行，演示不写入记录。")
-        line("A-03  "+board.state+"  ·  "+(current?.name ?: next?.name ?: "无人排队"),true)
-        if(current!=null)line("剩余 "+Booking.duration(current.end-now))
-        for((i,b) in board.queue.withIndex()) {
-            val state=if(b.calledAt>0)"到号 "+Booking.duration(b.callEnd-now) else "等待 "+Booking.duration(now-b.start)
-            line("${i+1}  ${b.name} · ${(b.end-b.start)/60000} 分钟 · P${b.priority} · $state")
+        with(page.top) {
+            removeAllViews();background=wave(true,true)
+            bar(page.title,page::close,tab("重新演示"){reset()},true)
+            note("模拟数据   /   不写入记录",pale)
+            addView(text(current?.let {it.name+"使用中"} ?: next?.let {it.name+"已到号"} ?: "空闲",25,white,true))
+            note("A-03   三维扫描仪   ·   "+(current?.let {"剩余 "+Booking.duration(it.end-now)}
+                ?: next?.let {"上机倒计时 "+Booking.duration(it.callEnd-now)} ?: "演示已结束"),white)
         }
-        line(log.last(),true)
+        with(box) {
+            addView(pairHeading(board.queue.size))
+            if(board.queue.isNotEmpty())block {
+                board.queue.forEachIndexed { i,b ->
+                    if(i>0)line()
+                    val state=if(b.calledAt>0)"到号 "+Booking.duration(b.callEnd-now) else "已等 ${(now-b.start)/60000} 分"
+                    pair("${i+1}     "+b.name,state)
+                    note("         ${(b.end-b.start)/60000} 分钟   ·   优先级 ${b.priority}")
+                }
+            }
+            block {
+                pair(if(current==null)"当前叫号" else "预计下一位",next?.name ?: "无人等待")
+                note(log.last())
+            }
+            note("虚拟时间  +"+Booking.duration(now-initial)).gravity=android.view.Gravity.CENTER
+        }
+        page.foot.removeAllViews()
+        fun command(title:String,primary:Boolean=false,run:()->Unit) {
+            if(page.foot.childCount>0)page.foot.gap(6)
+            page.foot.addView(action(title,primary,click=run))
+        }
         if(current!=null) {
-            action("模拟主动归还",true) {
+            command("模拟主动归还",true) {
                 rows=rows.map {if(it==current)it.copy(state="已归还",returned=now) else it}
                 advance(now,current.name+" 归还，重新选择队首。")
             }
-            action("快进至到期归还") {advance(current.end,current.name+" 到期，自动释放设备。")}
+            command("快进至到期归还") {advance(current.end,current.name+" 到期，自动释放设备。")}
         } else if(next!=null) {
-            action("模拟本人上机 · "+next.name,true) {
+            command("模拟本人上机 · "+next.name,true) {
                 rows=rows.map {if(it==next)it.copy(state="使用中",entered=now) else it}
                 advance(now,next.name+" 获得使用权，其余人员等待。")
             }
-            action("模拟身份不符") {
+            command("模拟身份不符") {
                 advance(now,"申请人与使用人不一致，未分配，保留原倒计时。")
             }
-            action("快进至叫号超时") {advance(next.callEnd,next.name+" 未按时上机，自动顺延。")}
+            command("快进至叫号超时") {advance(next.callEnd,next.name+" 未按时上机，自动顺延。")}
         }
-        action("切换策略 · "+policy.label) {
-            AlertDialog.Builder(activity).setTitle("已到号或使用中不被抢占")
-                .setSingleChoiceItems(Dispatch.Policy.entries.map {it.label}.toTypedArray(),policy.ordinal) { d,i ->
-                    d.dismiss();policy=Dispatch.Policy.entries[i]
-                    advance(now,"采用"+policy.label+"，未到号申请已重新排序。")
-                }.show()
-        }
-        action("重新演示"){reset()}
-        scroll.post {scroll.scrollTo(0,0)}
+        if(current==null && next==null)command("结束演示",true,page::close)
+        page.scroll.post {page.scroll.scrollTo(0,0)}
+    }
+
+    private fun pairHeading(size:Int)=row().apply {
+        pad(0,12);addView(text("等待队列  ·  $size 人",16,ink,true),weight())
+        addView(tab(policy.label+"  ▾") {
+            DispatchViews(host).rules(null,policy) {
+                policy=it;advance(now,"采用"+it.label+"，未到号申请已重新排序。")
+            }
+        })
     }
 }

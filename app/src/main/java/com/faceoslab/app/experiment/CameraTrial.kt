@@ -14,7 +14,7 @@ import java.util.concurrent.Executor
 /** Camera experiment only. Never passes its events to the verification or equipment workflows. */
 class CameraTrial(private val activity:ComponentActivity,private val worker:Executor,
     private val preview:PreviewView,private val config:LabConfig,private val duration:Int,
-    private val progress:(String)->Unit,private val onFrameResult:(String)->Unit,private val finished:(MetricsRecorder)->Unit,private val fail:(String)->Unit) {
+    private val progress:(Int?,Int,Double?,Int)->Unit,private val onFrameResult:(String)->Unit,private val finished:(MetricsRecorder)->Unit,private val fail:(String)->Unit) {
     private val main=Handler(Looper.getMainLooper())
     private val epoch=Events.now()
     private var start=0L
@@ -74,11 +74,11 @@ class CameraTrial(private val activity:ComponentActivity,private val worker:Exec
         if(start==0L && ready && detected && now-epoch>=5_000_000_000L) {
             start=now;meter.reset(true);metrics.begin(epoch,start)
         }
-        if(start==0L) progress("正在预热  ·  请保持单人正脸")
+        if(start==0L) progress(null,0,0.0,0)
         else {
             val left=duration-((now-start)/1_000_000_000L).toInt()
             if(left<=0) {close();finished(metrics);return}
-            progress("剩余 $left 秒\n"+metrics.overview())
+            metrics.stats()?.let { progress(left,it.detected,it.detectFps,it.full) }
         }
         client.poll();main.postDelayed(::tick,1000)
     }

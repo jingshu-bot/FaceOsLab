@@ -23,7 +23,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /** Existing batch lifecycle with a workbench entry and a dedicated comparison view. */
-class ExperimentController(private val activity: ComponentActivity,private val navigate: (String)->Unit,
+internal class ExperimentController(private val activity: ComponentActivity,private val panel:SystemPanel,private val navigate: (String)->Unit,
     private val pauseCapture: ()->Unit,private val currentConfig: ()->LabConfig,private val trace:(JSONObject)->Unit) {
     private val main=Handler(Looper.getMainLooper())
     private val disk=Executors.newSingleThreadExecutor()
@@ -40,12 +40,69 @@ class ExperimentController(private val activity: ComponentActivity,private val n
         else if(!granted)message("未开启相机权限，无法开始前摄实验。")
     }
     private fun groupFor(c:Course)=coursePrefs.getString(c.name,null)?.let {JSONObject(it)}
+    private var resultId:String?=null
+    private var restoreId:String?=null
+    private var fromHistory=false
+    private var fromOffline=false
+    private fun enter() {navigate("experiments");fromOffline=false;fromHistory=false}
+    private fun cameraGroups()=Course.entries.mapNotNull {c->groupFor(c)?.let {c to it}}.toMap()
+    private fun updateOverview() {
+        val groups=cameraGroups()
+        val pending=Course.entries.filterNot {it.valid(Course.runs(groups[it]))}
+        val latest=groups.maxByOrNull {it.value.optLong("time")}
+        val batch=saved.maxByOrNull {it.optLong("time")}
+        val completed=Course.entries.size-pending.size
+        val next=pending.firstOrNull()
+        if(latest!=null && latest.value.optLong("time")>=(batch?.optLong("time") ?: 0L)) {
+            panel.summary(completed,next,latest.key.title+" · 前摄",latest.value.optLong("time")) {
+                enter();details(latest.key)
+            }
+        } else {
+            panel.summary(completed,next,batch?.let {ui.groupTitle(saved,it)},batch?.optLong("time") ?: 0L) {
+                if(batch!=null) {enter();showGroup(batch)}
+            }
+        }
+    }
+    private fun history() {
+        ui.showHistory(saved,cameraGroups()) {
+            fromHistory=true;details(it)
+        }
+    }
+    fun save(out:Bundle) {
+        out.putInt("lab_variable",variable)
+        out.putInt("lab_repeat",repeatCount)
+        out.putBoolean("lab_compare",compareMode)
+        out.putBoolean("lab_quick",ui.quick)
+        out.putString("lab_screen",ui.screen)
+        out.putString("lab_result",resultId)
+        out.putString("lab_course",selected?.name)
+        out.putBoolean("lab_offline",fromOffline)
+        out.putBoolean("lab_history",fromHistory)
+    }
+    fun restore(savedState:Bundle?) {
+        variable=savedState?.getInt("lab_variable") ?: 0
+        repeatCount=savedState?.getInt("lab_repeat",1) ?: 1
+        compareMode=savedState?.getBoolean("lab_compare",true) ?: true
+        ui.quick=savedState?.getBoolean("lab_quick",true) ?: true
+        updateSetup()
+        fromOffline=savedState?.getBoolean("lab_offline")==true
+        fromHistory=savedState?.getBoolean("lab_history")==true
+        when(savedState?.getString("lab_screen")) {
+            "course"->courses()
+            "trial","sampling","courseResult"->Course.entries.find {it.name==savedState.getString("lab_course")}?.let {details(it,savedState.getString("lab_screen")!="courseResult")} ?: courses()
+            "history"->history()
+            "result"->{
+                restoreId=savedState.getString("lab_result")
+                history()
+            }
+        }
+    }
     private fun courses() {
-        ui.courseList(Course.values().mapNotNull {c->groupFor(c)?.let {c to it}}.toMap(),::details) {
+        ui.courseList(cameraGroups(),::details) {
             activity.startActivity(Intent(activity,com.faceoslab.app.report.ReportActivity::class.java).putExtra("kind","course"))
         }
     }
-    private fun details(c:Course) {
+    private fun details(c:Course,prepare:Boolean=false) {
         selected=c
         ui.courseDetail(c,groupFor(c),{n,seconds->
             if(activity.checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -54,14 +111,14 @@ class ExperimentController(private val activity: ComponentActivity,private val n
                 permissionAction={collect(c,n,seconds)}
                 cameraPermission.launch(android.Manifest.permission.CAMERA)
             }
-        },trace)
+        },trace,prepare)
     }
     private fun collect(c:Course,n:Int,seconds:Int) {
         if(running || closed)return
         pauseCapture();running=true
         val order=c.order(n)
         val runs=org.json.JSONArray()
-        val (progress,frameStatus)=ui.courseProgress(c.title) { cancel() }
+        val progress=ui.courseProgress(c.title,seconds) { cancel() }
         fun next(i:Int) {
             if(closed || !running)return
             if(i==order.size) {
@@ -72,12 +129,11 @@ class ExperimentController(private val activity: ComponentActivity,private val n
                 trial=null;details(c);return
             }
             val variant=order[i]
-            val prefix="第 ${i+1} / ${order.size} 轮   ·   ${c.labels[variant]}\n"
             val cfg=c.config(variant)
-            frameStatus.text="等待身份帧"
+            progress.begin(i+1,order.size,c.labels[variant])
             val current=CameraTrial(activity,disk,activity.findViewById(R.id.preview),cfg,seconds,
-                {progress.text=prefix+it},{frameStatus.text=it},{metrics->
-                    progress.text=prefix+"正在保存数据"
+                progress::update,{progress.hint.text=it},{metrics->
+                    progress.hint.text="正在保存数据"
                     val completed=trial
                     disk.execute {
                         val result=runCatching {c.result(variant,metrics,metrics.export(activity).name)}
@@ -108,7 +164,6 @@ class ExperimentController(private val activity: ComponentActivity,private val n
     private val datasetFile=File(activity.filesDir,"selected_dataset.json")
     private val picker=activity.registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if(uri!=null) {
-            pauseCapture()
             runCatching {activity.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)}
             ui.updateProgress(false,"","正在读取目录结构……")
             disk.execute {
@@ -125,23 +180,37 @@ class ExperimentController(private val activity: ComponentActivity,private val n
         }
     }
     init {
-        ui.onCourse={if(!running)courses()}
+        fun launch(id:Int,action:()->Unit) {
+            activity.findViewById<View>(id).setOnClickListener {if(!running) {enter();action()}}
+        }
+        launch(R.id.system_continue) {Course.entries.firstOrNull { !it.valid(Course.runs(groupFor(it))) }?.let(::details) ?: courses()}
+        launch(R.id.system_course) {courses()}
+        launch(R.id.system_offline) {fromOffline=true;ui.showHome();resume()}
+        launch(R.id.system_history) {history();resume()}
         ui.onBack={
             when(ui.screen) {
-                "home"->navigate("system")
-                "trial"->courses()
+                "home","course"->navigate("system")
+                "trial","courseResult"->if(fromHistory)history() else courses()
                 "sampling"->cancel()
-                else->ui.showHome()
+                "batch"->ui.onCancel()
+                "result"->if(fromHistory)history() else if(fromOffline)ui.showHome() else navigate("system")
+                else->if(fromOffline)ui.showHome() else navigate("system")
             }
         }
         ui.onPick={if(!running)picker.launch(null) else message("请先取消当前实验")}
-        ui.onHelp={help()};ui.onHistory={ui.showHistory(saved)}
+        ui.onHelp={help()};ui.onHistory={if(!running)history()}
         ui.onMode={if(!running) {compareMode=it;updateSetup()}}
         ui.onVariable={chooseVariable()};ui.onConfig={showConfig()}
         ui.onRepeat={if(!running) {repeatCount=it;updateSetup()}}
-        ui.onRun={start(configurations())}
-        ui.onCancel={cancel("本组已取消，已完成轮次保留；未完成轮次不保存")}
-        ui.onExport={export()};ui.onResult={showGroup(it)}
+        ui.onRun={fromOffline=true;fromHistory=false;start(configurations())}
+        ui.onCancel={
+            val batch=group
+            LabSurface(activity).confirm("取消本组评测？","已完成的轮次保留，当前未完成轮次不保存。",
+                emptyList(),"取消评测","继续评测") {
+                if(running && group==batch)cancel("本组已取消，可在历史实验中查看已完成轮次。")
+            }
+        }
+        ui.onExport={export()};ui.onResult={fromHistory=ui.screen=="history";showGroup(it)}
         ui.onPdf={runs -> if(running)message("请等待实验结束或取消后再导出") else com.faceoslab.app.report.ReportActivity.experiments(activity,runs.map {it.optString("id")})}
         ui.onRows={showRows(it)};ui.onRunDetails={showRuns(it)};ui.onCompareDataset={compare(it)}
         activity.onBackPressedDispatcher.addCallback(activity,object: OnBackPressedCallback(true) {
@@ -158,7 +227,25 @@ class ExperimentController(private val activity: ComponentActivity,private val n
         reload()
     }
     private fun message(value: String) {if(!closed)AlertDialog.Builder(activity).setMessage(value).setPositiveButton("知道了",null).show()}
-    private fun help() {message("目录示例：\n数据集/\n  张三/enroll/正脸.jpg\n  张三/test/另一次拍摄.jpg\n  李四/enroll/正脸.jpg\n  李四/test/另一次拍摄.jpg\n  _unknown/test/未录入人员.jpg\n\n每人 1–3 张录入照片。测试照片必须独立，不能用同一张照片重命名、重编码或变换后充当独立测试。最多 200 张，系统会限制解码总量。请使用有适当许可的数据。\n\n没有独立测试照片时不会自动生成实验数据。公开样例仅用于导入演示。")}
+    private fun help()=with(LabSurface(activity)) {
+        val p=Panel("图片目录说明")
+        with(p.body) {
+            note("选择包含所有人员子目录的文件夹。")
+            block(paper) {
+                pair("数据集 /","根目录")
+                for(person in listOf("张三","李四","_unknown")) {
+                    note("    └  $person /",purple)
+                    if(person!="_unknown")note("            enroll /  正脸.jpg",ink)
+                    note("            test /  "+if(person=="_unknown")"未录入人员.jpg" else "另一次拍摄.jpg",ink)
+                }
+            }
+            note("每人 1–3 张录入照，测试照需独立拍摄。请勿重复、改名或变换同一张照片。")
+            note("总计最多 200 张，解码总量有限。请使用已获授权的图片。")
+        }
+        p.foot.addView(action("选择文件夹",true){p.close();ui.onPick()})
+        p.show()
+        Unit
+    }
     private fun configurations(): List<LabConfig> {
         val c=currentConfig();if(!compareMode)return listOf(c)
         return when(variable) {
@@ -171,27 +258,38 @@ class ExperimentController(private val activity: ComponentActivity,private val n
         val plan=if(!compareMode) "当前配置 · "+(if(currentConfig().dual) "双进程" else "单进程") else when(variable) {
             1 -> "1 线程 / 2 线程";2 -> "容量 2 / 容量 8";else -> "单进程 / 双进程"
         }
-        ui.updateSetup(compareMode,listOf("进程模式","检测线程","在途容量")[variable],plan,repeatCount,running)
+        ui.updateSetup(compareMode,listOf("进程模式","检测线程","在途容量")[variable],plan,repeatCount,running,currentConfig().matchThreshold)
     }
     private fun chooseVariable() {
         if(running)return
-        AlertDialog.Builder(activity).setTitle("选择对照变量")
-            .setSingleChoiceItems(arrayOf("进程模式 · 单进程 / 双进程","检测线程 · 1 / 2","在途容量 · 2 / 8"),variable) {dialog,index ->
-                variable=index;dialog.dismiss();updateSetup()
-            }.setNegativeButton("取消",null).show()
+        LabSurface(activity).choose("对照变量",listOf("进程模式" to "单进程   /   双进程",
+            "检测线程" to "1 线程   /   2 线程","在途容量" to "容量 2   /   容量 8"),variable,
+            "每次仅改变一个变量。") {variable=it;updateSetup()}
     }
-    private fun showConfig() {
-        val configs=configurations()
-        message(configs.mapIndexed {i,c ->
-            "${if(configs.size==1) "当前方案" else "方案 ${i+1}"}\n${if(c.dual) "双进程" else "单进程"} · 检测 ${c.detectThreads} 线程 · 识别 1 线程\n"+
-                "在途容量 ${c.capacity} · 采样间隔 ${c.intervalMs} ms\n身份阈值 %.2f".format(c.matchThreshold)
-        }.joinToString("\n\n")+"\n\n离线身份评测不运行活体。通用参数可在系统页的实验配置修改。")
+    private fun showConfig()=with(LabSurface(activity)) {
+        val p=Panel("比较配置")
+        configurations().forEachIndexed {i,c->
+            p.body.block(paper) {
+                pair("方案 ${i+1}",if(c.dual)"双进程" else "单进程")
+                note("检测 ${c.detectThreads} 线程   ·   识别 1 线程")
+                note("容量 ${c.capacity}   ·   采样 ${c.intervalMs} ms   ·   阈值 ${c.matchThreshold}")
+            }
+        }
+        p.body.note("离线评测只测试身份匹配。通用参数可在运行配置修改。")
+        if(compareMode)p.foot.addView(action("更换对照变量",true){p.close();chooseVariable()})
+        p.show()
+        Unit
     }
     private fun start(configs: List<LabConfig>) {
         if(running) {message("已有实验运行中");return}
         if(dataset==null) {help();return}
         pauseCapture();group=UUID.randomUUID().toString();batchIndex=0
         pending=configs.flatMap {c -> List(repeatCount) {c} };totalRounds=pending.size;running=true
+        ui.beginBatch(pending.map {c->when {
+            !compareMode || variable==0 -> if(c.dual)"双进程" else "单进程"
+            variable==1->"检测 ${c.detectThreads} 线程"
+            else->"容量 ${c.capacity}"
+        }})
         updateSetup();next()
     }
     private fun next() {
@@ -201,9 +299,11 @@ class ExperimentController(private val activity: ComponentActivity,private val n
             reload(group);return
         }
         val cfg=pending.first();pending=pending.drop(1);batchIndex++;currentRound=cfg
+        val batch=group
+        val round=batchIndex
         val req=JSONObject(dataset.toString()).put("main_pid",Process.myPid()).put("group",group).put("run_index",batchIndex)
-        ui.updateProgress(true,"第 $batchIndex / $totalRounds 轮 · 准备中",roundDescription(cfg))
-        client=AiServiceClient(activity,cfg) {event -> handle(event)}.also {it.bind();it.evaluate(req.toString())}
+        ui.updateProgress(true,"第 $batchIndex / $totalRounds 轮 · 准备中",roundDescription(cfg),index=batchIndex)
+        client=AiServiceClient(activity,cfg) {event -> if(group==batch && batchIndex==round && trial==null)handle(event)}.also {it.bind();it.evaluate(req.toString())}
     }
     private fun roundDescription(cfg: LabConfig)="${if(cfg.dual) "双进程" else "单进程"} · 检测 ${cfg.detectThreads} 线程 · 容量 ${cfg.capacity} · ${cfg.intervalMs} ms 采样"
     private fun handle(event: Bundle) {
@@ -213,7 +313,7 @@ class ExperimentController(private val activity: ComponentActivity,private val n
                 val note=event.getString("note").orEmpty();val match=Regex("(\\d+)/(\\d+)").find(note)
                 val done=match?.groupValues?.get(1)?.toIntOrNull() ?: 0;val total=match?.groupValues?.get(2)?.toIntOrNull() ?: 0
                 val progress=if(total>0) (((batchIndex-1)+done.toDouble()/total)/totalRounds*1000).toInt() else -1
-                ui.updateProgress(true,"第 $batchIndex / $totalRounds 轮 · $note",currentRound?.let {roundDescription(it)}.orEmpty(),progress)
+                ui.updateProgress(true,"第 $batchIndex / $totalRounds 轮 · $note",currentRound?.let {roundDescription(it)}.orEmpty(),progress,batchIndex)
             }
             "evaluation_done" -> {reload();next()}
             "evaluation_error" -> cancel("实验未完成："+event.getString("note").orEmpty())
@@ -223,7 +323,7 @@ class ExperimentController(private val activity: ComponentActivity,private val n
         if(!running)return
         if(trial!=null) {
             trial?.close();trial=null;running=false
-            selected?.let {details(it)}
+            selected?.let {details(it,true)}
             return
         }
         running=false;pending=emptyList();client?.cancelEvaluation();client?.close();client=null
@@ -236,10 +336,15 @@ class ExperimentController(private val activity: ComponentActivity,private val n
         disk.execute {
             val all=store.all()
             main.post {if(!closed) {
-                saved=all;ui.updateRecent(saved)
+                saved=all;updateOverview()
                 if(openGroup!=null && activity.findViewById<View>(R.id.experimentsPage).visibility==View.VISIBLE)
                     saved.firstOrNull {it.optString("group")==openGroup}?.let {showGroup(it)}
-                else if(ui.screen=="history")ui.showHistory(saved)
+                else if(ui.screen=="history") {
+                    val requested=restoreId
+                    restoreId=null
+                    val ref=saved.firstOrNull {it.optString("id")==requested}
+                    if(ref!=null)showGroup(ref) else history()
+                }
             }}
         }
     }
@@ -247,6 +352,7 @@ class ExperimentController(private val activity: ComponentActivity,private val n
         a.optString("dataset_hash")==b.optString("dataset_hash") && a.optDouble("threshold")==b.optDouble("threshold") &&
         a.optString("protocol")==b.optString("protocol")
     private fun showGroup(reference: JSONObject) {
+        resultId=reference.optString("id")
         val groupId=reference.optString("group")
         val runs=saved.filter {compatible(it,reference) &&
             (if(groupId.isNotBlank()) it.optString("group")==groupId else it.optString("id")==reference.optString("id"))}
@@ -256,37 +362,16 @@ class ExperimentController(private val activity: ComponentActivity,private val n
         val same=saved.filter {compatible(it,reference)}
         val choices=same.groupBy {it.optString("config")}.filterKeys {it!=reference.optString("config")}.entries.toList()
         if(choices.isEmpty()) {message("这个数据集还没有其他配置的结果。使用相同图片、分组、阈值与协议运行后可比较。");return}
-        AlertDialog.Builder(activity).setTitle("选择要比较的配置")
-            .setItems(choices.map {it.key+" · ${it.value.size} 轮"}.toTypedArray()) {_,i ->
-                ui.showResults(same.filter {it.optString("config") in setOf(reference.optString("config"),choices[i].key)},reference)
-            }.setNegativeButton("取消",null).show()
+        LabSurface(activity).choose("选择要比较的配置",choices.map {
+            val r=it.value.first()
+            "${r.optString("mode")} · ${it.value.size} 轮" to
+                "检测 ${r.optInt("detection_threads")} 线程 · 容量 ${r.optInt("capacity")} · 采样 ${r.optInt("interval_ms")} ms"
+        },-1,"仅列出相同数据集、阈值和测量协议的结果。") {i->
+            ui.showResults(same.filter {it.optString("config") in setOf(reference.optString("config"),choices[i].key)},reference)
+        }
     }
-    private fun showRuns(runs: List<JSONObject>) {
-        AlertDialog.Builder(activity).setTitle("各轮实验")
-            .setItems(runs.map {"第 ${it.optInt("run_index",1)} 轮 · ${it.optString("mode")} · 检测 ${it.optInt("detection_threads")} · 容量 ${it.optInt("capacity")}"}.toTypedArray()) {_,i ->
-                val r=runs[i]
-                message("${r.optString("config")}\n主进程 PID ${r.optInt("main_pid")} / 执行 PID ${r.optInt("pid")}\n"+
-                    "测试 ${r.optInt("input")} · 完成 ${r.optInt("completed")} · 丢弃 ${r.optInt("dropped")} · 异常 ${r.optInt("errors")}\n"+
-                    "平均 ${number(r,"mean_ms")} ms · P95 ${number(r,"p95_ms")} ms\n排队 ${number(r,"queue_mean_ms")} ms · 吞吐 ${number(r,"throughput")} 张/秒\n"+
-                    "模型加载 ${number(r,"load_ms")} ms（不计测试时段）\n\n协议：${r.optString("protocol")}")
-            }.setPositiveButton("关闭",null).show()
-    }
-    private fun number(r: JSONObject,key: String,digits: Int=1)=if(!r.has(key) || r.isNull(key)) "—" else ("%."+digits+"f").format(r.optDouble(key))
-    private fun showRows(runs: List<JSONObject>) {
-        if(runs.size>1)AlertDialog.Builder(activity).setTitle("选择实验轮次")
-            .setItems(runs.map {"第 ${it.optInt("run_index",1)} 轮 · ${it.optString("mode")} · 容量 ${it.optInt("capacity")}"}.toTypedArray()) {_,i -> rows(runs[i])}
-            .setNegativeButton("取消",null).show()
-        else runs.firstOrNull()?.let {rows(it)}
-    }
-    private fun rows(r: JSONObject) {
-        val array=r.optJSONArray("rows") ?: return
-        val items=(0 until array.length()).map {array.getJSONObject(it)}
-        AlertDialog.Builder(activity).setTitle("逐图结果")
-            .setItems(items.map {it.optString("file")+" · "+it.optString("status")}.toTypedArray()) {_,i ->
-                val v=items[i]
-                message("文件：${v.optString("file")}\n预期：${v.optString("expected")}\n预测：${v.optString("predicted")}\n分数：${number(v,"score",3)}\n耗时：${number(v,"elapsed_ms")} ms\n状态：${v.optString("status")}")
-            }.setPositiveButton("关闭",null).show()
-    }
+    private fun showRuns(runs:List<JSONObject>)=BatchDetails(activity,runs).show(false)
+    private fun showRows(runs:List<JSONObject>)=BatchDetails(activity,runs).show(true)
     private fun export() {
         if(closed)return
         disk.execute {val result=runCatching {store.export()};main.post {if(!closed)result.onSuccess {message("已导出："+it.absolutePath)}.onFailure {message("导出失败："+it.message)}}}

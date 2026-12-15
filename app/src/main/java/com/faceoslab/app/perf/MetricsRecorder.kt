@@ -23,6 +23,7 @@ class MetricsRecorder(private val config: LabConfig) {
         window?.end(b.getLong("t_ns"));record(b);current=0L
     }
     @Synchronized fun stats()=window?.snapshot(Events.now())
+    @Synchronized fun resourceSnapshot()=resources?.let {Bundle(it)}
     @Synchronized fun overview():String {
         val s=stats() ?: return "开始采集后显示帧率、延迟和资源占用"
         val r=resources

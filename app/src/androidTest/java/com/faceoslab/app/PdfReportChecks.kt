@@ -37,13 +37,16 @@ object PdfReportChecks {
         val aligned=FaceAlign.align(picture,box.kps);picture.recycle()
         PersonAvatar.save(context,public.name,ImageOps.bytes(aligned,false));aligned.recycle()
         val monitor=TaskMonitor();monitor.begin(99)
-        var clock=1_000_000_000L
-        for(kind in listOf("frame_arrival","detect_queued","detect_running","detect_start","detect_end","detect_released","live_start","live_pass","recog_start","recog_model_end","recognized")) {
-            monitor.record(TaskMonitor.Event(99,1,kind,clock,1_000_000_000,123,456));clock+=10_000_000
+        for(seq in 1L..3L) {
+            val arrival=1_000_000_000L+seq*200_000_000L
+            var clock=arrival
+            for(kind in listOf("frame_arrival","detect_queued","detect_running","detect_start","detect_end","detect_released","live_start","live_pass","recog_start","recog_model_end","recognized")) {
+                monitor.record(TaskMonitor.Event(99,seq,kind,clock,arrival,123,456));clock+=10_000_000
+            }
         }
         val details=JSONObject().put("version",1).put("valid_frames",3).put("live_threshold",.7).put("identity_threshold",.6)
             .put("quality_hint","正脸、距离合适").put("quality_checklist","单人入镜 / 距离合适 / 面部朝向合适")
-            .put("tasks",JSONArray().put(TaskArchive.encode(monitor.snapshot().tasks.single())))
+            .put("tasks",JSONArray(monitor.snapshot().tasks.map(TaskArchive::encode)))
         val history=VerificationHistory(context)
         history.writableDatabase.delete("decisions","id LIKE ?",arrayOf("pdf-fixture-%"))
         fun row(i: Int,time: Long=range.first+36_000_000+i*1000): Bundle=Bundle().apply {
@@ -62,6 +65,9 @@ object PdfReportChecks {
         check(history.reportRows(range.first,range.second,"all","", "pdf-fixture-1001").isEmpty())
         check(history.reportRows(range.first,range.second,"all","", "pdf-fixture-1000").isEmpty())
         check(history.reportRows(range.first,range.second,"all","", "pdf-fixture-3").single().getString("details")=="{}")
+        val archived=history.reportRows(range.first,range.second,"all","", "pdf-fixture-0").single().getString("details")
+        val frames=JSONObject(archived!!).getJSONArray("tasks")
+        check((0 until frames.length()).map {TaskArchive.decode(frames.getJSONObject(it)).key.seq}==listOf(1L,2L,3L))
         check(history.reportRows(range.first,range.second,"all","", "missing").isEmpty())
         val samples=File(context.filesDir,"pdf-checks").apply {mkdirs()}
         val rows=(0 until 12).map {row(it)}.reversed()

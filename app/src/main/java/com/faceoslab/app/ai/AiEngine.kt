@@ -67,8 +67,9 @@ class AiEngine(private val context: Context, private val config: LabConfig) : Au
                             val step=req.getInt("enroll_step",-1)
                             if(!req.getBoolean("quality_passed") || !QualityRules.poseMatches(req.getFloat("yaw"),step) || step !in 0..2)
                                 error("录入条件不符合当前角度，请按引导重试")
-                            if(store.names().contains(name)) {
-                                emit(event(req,"recognized","姓名重复，请先删除或使用其他姓名").apply {
+                            if(step==0) store.checkPortrait(name,emb)?.let { duplicate ->
+                                draft=null
+                                emit(event(req,"recognized",duplicate.warning).apply {
                                     putBoolean("enrollment",true);putBoolean("enrolled",false)
                                 });return@recogTask
                             }
@@ -80,10 +81,11 @@ class AiEngine(private val context: Context, private val config: LabConfig) : Au
                                 emit(event(req,"enrollment_progress",QualityRules.instruction(step+1)).apply { putInt("enroll_step",step+1) })
                             } else {
                                 check(valid(req)) { "录入会话已结束，未保存样本" }
-                                val saved=store.enrollMany(name,pending.complete())
+                                val registration=store.register(name,pending.complete())
+                                val saved=registration==FaceStore.Registration.SAVED
                                 val avatarSaved=saved && runCatching { PersonAvatar.save(context,name,pending.avatar) }.isSuccess
                                 draft=null
-                                emit(event(req,"recognized",if(saved) "已保存 $name 的三个角度模板" else "姓名已存在").apply {
+                                emit(event(req,"recognized",if(saved) "已保存 $name 的三个角度模板" else registration.warning).apply {
                                     putBoolean("enrollment",true);putBoolean("enrolled",saved);putBoolean("avatar_saved",avatarSaved)
                                 })
                             }
@@ -135,7 +137,9 @@ class AiEngine(private val context: Context, private val config: LabConfig) : Au
                         val rgb=try { ImageOps.bytes(aligned,false) } finally { aligned.recycle() }
                         // Explicit public-picture template import is separate from live-camera enrollment.
                         val vector=EdgeFaceRecognizer(context).use { it.embed(rgb) }
-                        val added=store.enroll(sample.name,vector)
+                        val registration=store.register(sample.name,listOf(vector))
+                        check(registration!=FaceStore.Registration.SAME_FACE) { registration.warning }
+                        val added=registration==FaceStore.Registration.SAVED
                         PersonAvatar.save(context,sample.name,rgb)
                         emit(Events.make(0,0,"sample_imported",if(added)
                             "已导入 ${sample.name}。来源：${sample.credit}。\n静态图片导入不是活体通过；相机核验仍执行活体检测。"

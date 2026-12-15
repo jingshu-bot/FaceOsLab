@@ -46,6 +46,31 @@ class VerificationHistory @JvmOverloads constructor(context: Context,file: Strin
             "id=? AND passed=1 AND booking_id IS NULL AND purpose IN ('immediate','apply')",arrayOf(record))==1)
     }
     private fun contains(id: String) = readableDatabase.rawQuery("SELECT id FROM decisions WHERE id=?",arrayOf(id)).use { it.moveToFirst() }
+    fun latestByPerson(): Map<String,Long> = readableDatabase.rawQuery(
+        "SELECT note,MAX(recorded_at_ms) FROM decisions WHERE passed=1 AND decision='passed' GROUP BY note",null
+    ).use { cursor ->
+        buildMap { while(cursor.moveToNext())put(cursor.getString(0),cursor.getLong(1)) }
+    }
+    fun personChecks(name:String,offset:Int):List<Bundle> = readRows(readableDatabase.rawQuery(
+        "SELECT * FROM decisions WHERE passed=1 AND decision='passed' AND note=? "+
+            "ORDER BY recorded_at_ms DESC,rowid DESC LIMIT 21 OFFSET ?",arrayOf(name,offset.toString())))
+    fun totals(from: Long, until: Long): Pair<Long,Long> = readableDatabase.rawQuery(
+        "SELECT COUNT(*),SUM(passed) FROM decisions WHERE recorded_at_ms>=? AND recorded_at_ms<?",
+        arrayOf(from.toString(),until.toString())
+    ).use { it.moveToFirst(); it.getLong(0) to it.getLong(1) }
+
+    // Booking.start is the requested slot, not the time at which the user verified.
+    fun applicationChecks(ids: List<Long>): Map<Long,Long> {
+        if(ids.isEmpty())return emptyMap()
+        val params=ids.joinToString(",") { "?" }
+        return readableDatabase.rawQuery(
+            "SELECT booking_id,MIN(recorded_at_ms) FROM decisions WHERE passed=1 "+
+                "AND purpose IN ('apply','immediate') AND booking_id IN ($params) GROUP BY booking_id",
+            ids.map { it.toString() }.toTypedArray()
+        ).use { cursor ->
+            buildMap { while(cursor.moveToNext())put(cursor.getLong(0),cursor.getLong(1)) }
+        }
+    }
     fun snapshot(limit: Int=500): List<Bundle> = readRows(readableDatabase.rawQuery(
         "SELECT * FROM (SELECT rowid AS position,* FROM decisions ORDER BY recorded_at_ms DESC,rowid DESC LIMIT ?) ORDER BY recorded_at_ms,position",
         arrayOf(limit.coerceIn(1,10000).toString())))

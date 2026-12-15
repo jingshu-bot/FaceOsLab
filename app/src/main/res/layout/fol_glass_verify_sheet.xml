@@ -1,10 +1,44 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="center_horizontal" android:padding="12dp" android:background="@drawable/fol_glass_surface" android:elevation="8dp">
-  <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="准备采集" android:textSize="18sp" android:textColor="@color/fol_text" android:id="@+id/verify_state_title" android:fontFamily="sans-serif-medium" />
-  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="请正对摄像头，保持光线均匀" android:textSize="12sp" android:textColor="@color/fol_secondary" android:id="@+id/result" android:minHeight="32dp" android:gravity="center" android:layout_marginTop="6dp" android:lineSpacingExtra="3dp" android:maxLines="4" />
-  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="10dp">
-    <Button android:id="@+id/permission" style="@style/GlassButton" android:text="开始核验" android:layout_width="0dp" android:layout_weight="1" android:gravity="center" android:layout_height="48dp" android:minHeight="44dp" android:textSize="12sp" />
-    <Space android:layout_width="10dp" android:layout_height="1dp" />
-    <Button android:id="@+id/stop_recognition" style="@style/GlassSecondaryButton" android:text="停止核验" android:layout_width="0dp" android:layout_weight="1" android:drawablePadding="6dp" android:gravity="center" android:enabled="false" android:layout_height="48dp" android:minHeight="44dp" android:textSize="12sp" />
-  </LinearLayout>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/verify_sheet" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingHorizontal="18dp" android:paddingVertical="14dp">
+    <ScrollView android:id="@+id/verify_scroll" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:scrollbars="none" android:fillViewport="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:gravity="center_vertical" android:paddingBottom="4dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical">
+                <TextView android:id="@+id/verify_state_title" android:layout_width="0dp"
+                    android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#261E3D"
+                    android:textStyle="bold" android:textSize="22sp" android:maxLines="2" android:ellipsize="end"/>
+                <TextView android:id="@+id/verification_mode_hint" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:textColor="#7047AE" android:textStyle="bold"
+                    android:paddingStart="6dp" android:textSize="13sp" />
+            </LinearLayout>
+            <TextView android:id="@+id/result" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="7dp" android:textSize="14sp" android:textColor="#665B7C" />
+            <LinearLayout android:id="@id/quality_checklist" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="vertical"/>
+            <include layout="@layout/fol_glass_steps" />
+            <LinearLayout android:id="@+id/verify_summary" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="18dp" android:gravity="center_vertical" />
+            <TextView android:id="@+id/verify_context" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textColor="#706783" android:textSize="12sp"
+                android:gravity="center" android:layout_marginTop="9dp" />
+        </LinearLayout>
+    </ScrollView>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:layout_marginTop="10dp">
+        <Button android:id="@+id/verify_record" android:layout_width="0dp" android:layout_height="50dp"
+            android:layout_weight="0.68" android:textSize="16sp" android:textStyle="bold"
+            android:stateListAnimator="@null" android:padding="0dp" android:minWidth="0dp"
+            android:text="查看记录"/>
+        <Button android:id="@+id/permission" android:layout_width="0dp" android:layout_height="50dp"
+            android:layout_weight="1" android:textSize="16sp" android:textStyle="bold"
+            android:stateListAnimator="@null" android:padding="0dp" android:minWidth="0dp"
+            android:text="开始核验"/>
+        <Button android:id="@+id/stop_recognition" android:layout_width="0dp" android:layout_height="50dp"
+            android:layout_weight="1" android:textSize="16sp" android:textStyle="bold"
+            android:stateListAnimator="@null" android:padding="0dp" android:minWidth="0dp"
+            android:text="停止核验"/>
+    </LinearLayout>
 </LinearLayout>
