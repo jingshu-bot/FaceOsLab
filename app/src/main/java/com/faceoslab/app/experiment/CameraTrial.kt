@@ -9,12 +9,14 @@ import com.faceoslab.app.LabConfig
 import com.faceoslab.app.camera.*
 import com.faceoslab.app.ipc.AiServiceClient
 import com.faceoslab.app.perf.*
+import com.faceoslab.app.sched.FramePolicy
 import java.util.concurrent.Executor
 
 /** Camera experiment only. Never passes its events to the verification or equipment workflows. */
 class CameraTrial(private val activity:ComponentActivity,private val worker:Executor,
     private val preview:PreviewView,private val config:LabConfig,private val duration:Int,
-    private val progress:(Int?,Int,Double?,Int)->Unit,private val onFrameResult:(String)->Unit,private val finished:(MetricsRecorder)->Unit,private val fail:(String)->Unit) {
+    private val progress:(Int?,Int,Double?,Int)->Unit,private val onFrameResult:(String)->Unit,private val finished:(MetricsRecorder)->Unit,private val fail:(String)->Unit,
+    private val study:FramePolicy?=null) {
     private val main=Handler(Looper.getMainLooper())
     private val epoch=Events.now()
     private var start=0L
@@ -40,7 +42,7 @@ class CameraTrial(private val activity:ComponentActivity,private val worker:Exec
             if(event.getString("event")=="error" && event.getLong("seq")==0L)
                 main.post {if(!closed)fail(event.getString("note").orEmpty())}
         }
-    },{""},{})
+    },{""},{},study=study)
     private val camera=CameraController(activity,activity,preview,frames) {if(!closed)fail(it)}
     private fun handle(b:Bundle) {
         if(closed)return

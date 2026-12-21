@@ -1,8 +1,13 @@
-param([string]$Adb = "adb")
+param([string]$Adb = "adb", [string]$Serial = "")
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 New-Item -ItemType Directory -Force results | Out-Null
-& $Adb push tools/trace_config.pbtxt /data/local/tmp/faceos_trace.pbtxt
-& $Adb shell perfetto --txt -c /data/local/tmp/faceos_trace.pbtxt -o /data/misc/perfetto-traces/faceos.perfetto-trace
-& $Adb pull /data/misc/perfetto-traces/faceos.perfetto-trace results/
-Write-Host 'Open results/faceos.perfetto-trace at https://ui.perfetto.dev . Some OEMs restrict kernel tracing; use Android Studio System Trace if needed.'
+$target = @()
+if ($Serial) { $target = @('-s', $Serial) }
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+$trace = "faceos-$stamp.perfetto-trace"
+Get-Content -Raw -Encoding ASCII tools/trace_config.pbtxt | & $Adb @target shell -T perfetto --txt -c - -o "/data/misc/perfetto-traces/$trace"
+if ($LASTEXITCODE) { throw 'Trace unavailable. Use Android Studio System Trace.' }
+& $Adb @target pull "/data/misc/perfetto-traces/$trace" "results/$trace"
+if ($LASTEXITCODE -or !(Test-Path "results/$trace") -or (Get-Item "results/$trace").Length -eq 0) { throw 'No trace was retrieved.' }
+Write-Host "Saved results/$trace. Check camera, sched and app threads in Perfetto."

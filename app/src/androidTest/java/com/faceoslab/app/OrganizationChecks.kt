@@ -37,7 +37,11 @@ object OrganizationChecks {
                 f.isAccessible=true
                 return f.get(screen)
             }
-            fun onUi(action: ()->Unit) {test.runOnMainSync(action)}
+            fun onUi(action: ()->Unit) {
+                var failure:Throwable?=null
+                test.runOnMainSync {failure=runCatching(action).exceptionOrNull()}
+                failure?.let {throw it}
+            }
             fun tap(id: Int) {onUi {check(screen.findViewById<View>(id).performClick())};SystemClock.sleep(450)}
             fun current()=(field("glassUi") as GlassUiController).currentPage
             fun descendants(v: View): List<View> = listOf(v)+if(v is ViewGroup)
@@ -151,12 +155,18 @@ object OrganizationChecks {
             }
             // Leave a SCAN application, select PRINT and let both asynchronous snapshots finish.
             fun equipmentButtons()=descendants(screen.findViewById(R.id.equipmentPage)).filterIsInstance<Button>()
-            fun press(label: String,index: Int=0) {
-                onUi {
-                    val item=equipmentButtons().filter {it.text.toString()==label}[index]
-                    check(item.isEnabled && item.performClick())
+            fun press(label: String) {
+                val deadline=SystemClock.elapsedRealtime()+5000
+                while(SystemClock.elapsedRealtime()<deadline) {
+                    var clicked=false
+                    onUi {
+                        val item=equipmentButtons().singleOrNull {it.isShown && it.text.toString()==label}
+                        if(item?.isEnabled==true)clicked=item.performClick()
+                    }
+                    if(clicked)return
+                    SystemClock.sleep(80)
                 }
-                SystemClock.sleep(800)
+                error("设备页面未出现可点击的按钮：$label")
             }
             onUi {(field("equipment") as EquipmentController).back()}
             SystemClock.sleep(500)

@@ -14,21 +14,43 @@ class StageExecutor(val name: String, workers: Int, val limit: Int) {
         ArrayBlockingQueue<Runnable>(limit), ThreadFactory { r ->
             Thread(r, "$name-${ids.incrementAndGet()}")
         }, ThreadPoolExecutor.AbortPolicy())
-    /** A successful admission owns ONE permit until its actual task exits, even after UI timeout. */
+    private class Job(val execute:()->Unit, val discard:(()->Unit)?):Runnable {
+        override fun run()=execute()
+    }
+
+    val workers get()=pool.corePoolSize
+    val inFlight get()=count.get()
+
     fun submit(observe: (String) -> Unit = {}, block: () -> Unit): Boolean {
+        return offer(observe,null,block)
+    }
+
+    // Only replace a job we actually removed. If a worker won the race, it owns
+    // the resource and the permit until it exits. Never interrupt running inference.
+    internal fun offer(observe:(String)->Unit, onEvicted:(()->Unit)?, block:()->Unit):Boolean {
         // Monitoring must never interrupt a task or change permit ownership.
         fun report(state: String) { runCatching { observe(state) } }
-        if (!gate.tryAcquire()) { dropped.incrementAndGet();report("rejected"); return false }
+        if (!gate.tryAcquire()) {
+            val old=if(onEvicted!=null && !pool.isShutdown) pool.queue.peek() as? Job else null
+            if(old?.discard!=null && pool.remove(old)) {
+                // Transfer this permit to the replacement, without opening a race for it.
+                count.decrementAndGet()
+                dropped.incrementAndGet()
+                runCatching { old.discard.invoke() }
+            } else {
+                dropped.incrementAndGet();report("rejected");return false
+            }
+        }
         count.incrementAndGet()
         report("queued")
         return try {
-            pool.execute {
+            pool.execute(Job({
                 report("running")
                 try { block() } finally {
                     done.incrementAndGet(); count.decrementAndGet(); gate.release()
                     report("released")
                 }
-            }; true
+            },onEvicted)); true
         } catch (_: RejectedExecutionException) {
             count.decrementAndGet(); gate.release(); dropped.incrementAndGet();report("rejected"); false
         }

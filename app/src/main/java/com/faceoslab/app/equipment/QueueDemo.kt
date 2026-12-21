@@ -22,9 +22,11 @@ internal class QueueDemo(activity:Activity):LabSurface(activity) {
         now=initial
         rows=people.keys.mapIndexed { i,name ->
             val start=now-listOf(13,7,2,1)[i]*60_000L
+            val end=start+listOf(15,60,15,30)[i]*TaskDeadline.MINUTE
+            val due=if(i==0)null else end+listOf(0,30,90,10)[i]*TaskDeadline.MINUTE
             Booking(i+1L,Station.SCAN,name,people.getValue(name),start,
-                start+listOf(15,60,15,30)[i]*60_000L,if(i==0)"使用中" else "已预约",
-                if(i==0)start else 0L,0,null,listOf(1,2,1,3)[i])
+                end,if(i==0)"使用中" else "已预约",
+                if(i==0)start else 0L,0,null,TaskDeadline.priority(end,due),taskDeadline=due)
         }
         log.clear();log.add("三人排队，共享一台扫描仪。先切换策略，再释放设备。")
         render()
@@ -55,7 +57,8 @@ internal class QueueDemo(activity:Activity):LabSurface(activity) {
                     if(i>0)line()
                     val state=if(b.calledAt>0)"到号 "+Booking.duration(b.callEnd-now) else "已等 ${(now-b.start)/60000} 分"
                     pair("${i+1}     "+b.name,state)
-                    note("         ${(b.end-b.start)/60000} 分钟   ·   优先级 ${b.priority}")
+                    note("时段 ${(b.end-b.start)/60000} 分钟 · 任务截止 +${(requireNotNull(b.taskDeadline)-initial)/60000} 分钟")
+                    note(TaskDeadline.explanation(b,policy,now),purple)
                 }
             }
             block {

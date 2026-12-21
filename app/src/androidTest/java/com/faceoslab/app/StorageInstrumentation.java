@@ -32,6 +32,72 @@ public class StorageInstrumentation extends Instrumentation {
     @Override public void onStart() {
         Bundle answer=new Bundle();
         try {
+            if ("jointFixed".equals(phase) || "jointSmoke".equals(phase)) {
+                JointChecks.INSTANCE.run(this, "jointSmoke".equals(phase));
+                answer.putString("stream","PASS: " + phase + " recorded");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if ("peerFixed".equals(phase) || "peerCamera".equals(phase)) {
+                PeerChecks.INSTANCE.run(this, "peerCamera".equals(phase));
+                answer.putString("stream", "PASS: " + phase + " recorded");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("scheduleCamera".equals(phase) || "cameraDaily".equals(phase) || "cameraStress".equals(phase)) {
+                ScheduleCameraCapture.INSTANCE.run(this,phase);
+                answer.putString("stream","PASS: " + phase + " windows recorded.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("scheduleScreen".equals(phase)) {
+                ScheduleScreenChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: replay, cancel, reopen and switch scheduling tabs.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("scheduleForeground".equals(phase)) {
+                SchedulingChecks.INSTANCE.foreground(this);
+                answer.putString("stream","PASS: foreground scheduling replay completed.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("schedule".equals(phase)) {
+                SchedulingChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: three scheduling policies, four SCRFD replay loads.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("index160".equals(phase)) {
+                PhoneChecks.INSTANCE.index(this);
+                answer.putString("stream","PASS: template invalidation and paired lookup.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("camera160".equals(phase)) {
+                CameraCapture.INSTANCE.run(this);
+                answer.putString("stream","PASS: synchronized camera trial");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("fixed160".equals(phase)) {
+                PhoneChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: phone fixed workload, PAD scales, transform and group faces.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("paired".equals(phase)) {
+                PairedChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: paired offline model experiment. No camera or live user.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
+            if("course".equals(phase)) {
+                CourseChecks.INSTANCE.run(this);
+                answer.putString("stream","PASS: sample validity, service restart, timeout, late reply, burst control.");
+                finish(Activity.RESULT_OK,answer);
+                return;
+            }
             if("people_ui".equals(phase)) {
                 PeoplePageChecks.INSTANCE.run(this);
                 answer.putString("stream","PASS: people states, search, exact history, old template and enrollment handoff.");

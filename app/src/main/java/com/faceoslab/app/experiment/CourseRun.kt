@@ -8,7 +8,7 @@ enum class Course(val title:String,val labels:List<String>) {
     BASE("基线运行",listOf("默认配置")),
     MODEL("活体模型",listOf("原版","图优化")),
     IPC("进程通信",listOf("单进程","双进程")),
-    THREAD("检测线程",listOf("1 线程","2 线程")),
+    THREAD("检测线程",listOf("1 线程","2 线程","4 线程")),
     LIMIT("信号量限流",listOf("容量 2","容量 8")),
     IO("单帧 I/O",listOf("相机到界面"));
 
@@ -17,18 +17,26 @@ enum class Course(val title:String,val labels:List<String>) {
         return when(this) {
             MODEL -> c.copy(optimized=index==1)
             IPC -> c.copy(dual=index==1)
-            THREAD -> c.copy(detectThreads=index+1)
+            THREAD -> c.copy(detectThreads=1 shl index,capacity=8,intervalMs=0)
             LIMIT -> c.copy(capacity=if(index==0)2 else 8,intervalMs=0)
             else -> c
         }
     }
-    fun order(repeats:Int)=List(repeats) { if(it%2==0)labels.indices.toList() else labels.indices.reversed().toList() }.flatten()
+    fun order(repeats:Int)=List(repeats) { when {
+        labels.size==3 -> labels.indices.map { i -> (i+it)%3 }
+        it%2==0 -> labels.indices.toList()
+        else -> labels.indices.reversed().toList()
+    } }.flatten()
 
     fun result(index:Int,recorder:MetricsRecorder,file:String):JSONObject {
         val s=requireNotNull(recorder.stats())
         val all=recorder.snapshot()
-        val start=all.first {it.getString("event")=="window_start"}.getLong("t_ns")
-        val rows=all.filter {it.getLong("t_ns")>=start && (!it.containsKey("frame_ns") || it.getLong("frame_ns")>=start)}
+        val start=all.firstOrNull {it.getString("event")=="window_start"}?.getLong("t_ns")
+            ?: error("事件超过缓存上限，请缩短本轮测试")
+        val stop=all.last {it.getString("event")=="window_end"}.getLong("t_ns")
+        val arrivals=all.filter {it.getString("event")=="frame_arrival" && it.getLong("frame_ns") in start..stop}
+            .map {it.getLong("seq")}.toSet()
+        val rows=all.filter {it.getLong("t_ns") in start..stop && (it.getLong("seq")==0L || it.getLong("seq") in arrivals)}
         val samples=rows.filter {it.getString("event")=="resources"}
         val last=samples.lastOrNull()
         val ui=last?.getInt("ui_frames") ?: 0
@@ -42,14 +50,8 @@ enum class Course(val title:String,val labels:List<String>) {
         val task=recorder.monitor.snapshot().tasks.lastOrNull {t->
             t.arrival>=start && t.uiAt!=null && t.marks.map {it.kind}.containsAll(listOf("ipc_receive","ipc_send","recognized","result_callback"))
         }
-        val valid=rows.none {it.getString("event")=="error"} && when(this) {
-            MODEL -> s.live!=null
-            IPC -> ipc.isNotEmpty() && s.live!=null
-            IO -> task!=null
-            else -> s.detected>0
-        }
         return JSONObject().apply {
-            put("valid",valid);put("variant",index);put("config",config(index).label());put("file",file)
+            put("variant",index);put("config",config(index).label());put("file",file)
             put("seconds",s.seconds);put("frames",frames);put("full",s.full);put("detected",s.detected)
             put("fps",s.detectFps);put("full_fps",s.fullFps);put("mean",s.latency);put("median",s.median);put("p95",s.p95)
             put("detect",s.detect);put("live",s.live);put("match",s.match)
@@ -62,16 +64,33 @@ enum class Course(val title:String,val labels:List<String>) {
             put("timeout",rows.count {it.getString("event")=="timeout"})
             if(frames>0)put("drop_rate",rejected.size*100.0/frames)
             if(this@Course==IO && task!=null)put("task",TaskArchive.encode(task))
+            put("valid",this@Course.sufficient(this))
         }
     }
-    fun valid(runs:List<JSONObject>)=labels.indices.all {i->runs.any {it.optInt("variant")==i}} &&
-        runs.all {it.optBoolean("valid")}
+    // Recheck stored results too. Older releases marked detection-only trials as complete.
+    private fun sufficient(r:JSONObject):Boolean {
+        fun has(vararg fields:String)=fields.all { r.optDouble(it).isFinite() }
+        val i=r.optInt("variant",-1)
+        if(i !in labels.indices || r.optString("config")!=config(i).label() ||
+            r.optInt("errors")!=0 || r.optInt("full")<=0 || r.optInt("detected")<=0 ||
+            !has("full_fps","mean","median","p95","detect","live","match"))return false
+        return when(this) {
+            IPC -> has("ipc","memory")
+            THREAD -> has("cpu","slow")
+            LIMIT -> has("wait","drop_rate","memory")
+            IO -> r.optJSONObject("task")!=null
+            else -> true
+        }
+    }
+    fun valid(runs:List<JSONObject>)=labels.indices.all {i->runs.count {it.optInt("variant")==i}>=3} &&
+        runs.all {sufficient(it)}
     fun comparison(runs:List<JSONObject>):List<List<String>> {
         val fields=linkedMapOf("fps" to "检测 FPS","full_fps" to "完整分析 FPS","mean" to "界面延迟 ms",
-            "p95" to "延迟 P95 ms","cpu" to "CPU %","memory" to "峰值内存 MB","slow" to "慢帧 %",
+            "median" to "延迟 P50 ms","p95" to "延迟 P95 ms","cpu" to "CPU %","memory" to "峰值内存 MB","slow" to "慢帧 %",
             "detect" to "检测 ms","live" to "活体 ms","match" to "识别 ms","ipc" to "请求投递 ms",
             "wait" to "检测排队 ms","drop_rate" to "容量丢弃 %","errors" to "异常数","timeout" to "超时数")
-        return listOf(listOf("每轮均值")+labels)+fields.map {(field,label)->
+        return listOf(listOf("每轮均值")+labels,
+            listOf("完整帧数（合计）")+labels.indices.map {i->runs.filter {it.optInt("variant")==i}.sumOf {it.optInt("full")}.toString()})+fields.map {(field,label)->
             listOf(label)+labels.indices.map { i->
                 val avg=runs.filter {it.optInt("variant")==i}.map {it.optDouble(field)}.filter {it.isFinite()}.average()
                 if(avg.isFinite())"%.2f".format(avg) else "—"
@@ -81,7 +100,9 @@ enum class Course(val title:String,val labels:List<String>) {
     fun summary(runs:List<JSONObject>):String {
         if(runs.isEmpty())return "待采集"
         if(runs.any {it.optInt("errors")>0})return "出现运行异常，请检查后重测"
-        if(!valid(runs))return "样本不足，保持单人正脸后重测"
+        if(runs.any {it.optInt("full")==0})return "缺完整帧，请保持单人正脸后重测"
+        if(runs.any {!sufficient(it)})return "指标不全，请重新采集"
+        if(!valid(runs))return "仅作演示，请运行三轮重复测试"
         val key=when(this){MODEL->"live";IPC->"ipc";LIMIT->"drop_rate";IO->"mean";else->"fps"}
         val unit=when(key){"fps"->" FPS";"drop_rate"->"%";else->" ms"}
         val metric=when(key){"fps"->"检测";"live"->"活体";"ipc"->"投递";"mean"->"界面延迟";else->"容量丢弃"}

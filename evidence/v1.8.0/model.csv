@@ -1,0 +1,5 @@
+﻿variant,n,mean_ms,median_ms,p95_ms,max_score_delta,flips,nnapi_profile
+FP32,160,4.32541,4.77169,5.23984,0.0,0,False
+FP16,160,7.08746,7.0625,8.42354,0.01051,0,False
+NNAPI,160,40.11346,40.11352,45.84583,0.0,0,True
+NNAPI_RELAXED,160,37.5774,36.38602,43.65339,0.0,0,True

@@ -161,7 +161,9 @@ public final class OneShotInstrumentation extends StorageInstrumentation {
                 } catch(Exception e) { throw new RuntimeException(e); }
                 for(int step=1;step<=2;step++) {
                     Bundle progress=event("enrollment_progress","转头采样",3);progress.putInt("enroll_step",step);
-                    call("handleEvent",Bundle.class,progress);assertRecords(7);
+                    call("handleEvent",Bundle.class,progress);
+                    // assertRecords navigates away, which intentionally cancels an active enrollment.
+                    check(records()==7,"Partial enrollment generated a verification record");
                     check(((Integer)field("enrollmentStep"))==step,"Guided enrollment did not advance");
                     check((Boolean)field("recognitionRequested"),"Partial enrollment ended capture");
                 }

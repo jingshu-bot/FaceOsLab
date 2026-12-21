@@ -20,10 +20,13 @@ def summarize(paths, warmup=0):
         for row in rows:
             groups[(row['config'],row.get('epoch','0'))].append(row)
         for (config, epoch), events in groups.items():
+            if not any(e['event'] in ('frame_arrival','window_start','display','verification_result') for e in events):
+                continue
             start=next((int(e['t_ns']) for e in events if e['event']=='window_start'),None)
             stop=next((int(e['t_ns']) for e in events if e['event']=='window_end'),None)
             if start is not None:
-                events=[e for e in events if int(e['frame_ns'] or e['t_ns'])>=start and (stop is None or int(e['t_ns'])<=stop)]
+                arrivals={e['seq'] for e in events if e['event']=='frame_arrival' and int(e['frame_ns'] or e['t_ns'])>=start}
+                events=[e for e in events if (e['seq']=='0' or e['seq'] in arrivals) and int(e['t_ns'])>=start and (stop is None or int(e['t_ns'])<=stop)]
             display=list({e['seq']:e for e in events if e['event']=='display' and e['e2e_ms']}.values())[warmup:]
             lat=[float(e['e2e_ms']) for e in display]
             record={'file':str(path),'config':config,'epoch':epoch,'n':len(lat),'warmup_discarded':warmup}
@@ -55,9 +58,9 @@ def summarize(paths, warmup=0):
             for stage in ['detect','live','recog']:
                 waits=[]
                 for chain in by_seq.values():
-                    post=chain.get(stage+'_post');start=chain.get(stage+'_start')
-                    if post and start:
-                        waits.append((int(start['t_ns'])-int(post['t_ns']))/1e6)
+                    queued=chain.get(stage+'_queued');running=chain.get(stage+'_running')
+                    if queued and running:
+                        waits.append((int(running['t_ns'])-int(queued['t_ns']))/1e6)
                 waits=waits[warmup:]
                 record[stage+'_queue_ms']={'n':len(waits),'mean':statistics.mean(waits) if waits else None,'p95':percentile(waits,.95)}
             arrivals=sum(e['event']=='frame_arrival' for e in events)
@@ -66,6 +69,9 @@ def summarize(paths, warmup=0):
             dropped_seq={e['seq'] for e in events if e['event'] in ('detect_drop','client_drop','busy','timeout')}
             record['unique_dropped_requests']=len(dropped_seq)
             record['application_drop_fraction']=len(dropped_seq)/arrivals if arrivals else None
+            capacity={e['seq'] for e in events if e['event'] in ('detect_drop','client_drop','busy')}
+            record['capacity_drop_pct']=100*len(capacity)/arrivals if arrivals else None
+            record['timeout_events']=sum(e['event']=='timeout' for e in events)
             # Not a CameraX total drop rate: KEEP_ONLY_LATEST drops are invisible to the analyzer.
             report.append(record)
     return report

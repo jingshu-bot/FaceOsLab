@@ -7,7 +7,7 @@ import java.io.File
 import java.io.RandomAccessFile
 
 /** Only the currently bound inference service writes vectors. Thumbnails live separately in PersonAvatar. */
-class FaceStore(context: Context) {
+class FaceStore @JvmOverloads constructor(context: Context, directory:File=context.filesDir) {
     enum class Registration(val warning: String) {
         SAVED(""),
         SAME_NAME("姓名已存在，请在人员列表查看原档案。"),
@@ -16,14 +16,15 @@ class FaceStore(context: Context) {
 
     // AtomicFile readers can discard an in-flight temporary file. Lock across processes too.
     private companion object { val access = Any() }
-    private val lockFile = File(context.filesDir, "faces.lock")
-    private fun <T> locked(action: (JSONObject) -> T): T = synchronized(access) {
+    private val lockFile = File(directory, "faces.lock")
+    private fun <T> locked(action: (JSONObject) -> T): T = withFileLock { action(read()) }
+    private fun <T> withFileLock(action: () -> T): T = synchronized(access) {
         RandomAccessFile(lockFile, "rw").use { stream ->
-            stream.channel.lock().use { action(read()) }
+            stream.channel.lock().use { action() }
         }
     }
 
-    private val file = AtomicFile(File(context.filesDir,"faces.json"))
+    private val file = AtomicFile(File(directory,"faces.json"))
     private fun read(): JSONObject = if(file.baseFile.exists()) file.openRead().bufferedReader().use { JSONObject(it.readText()) } else JSONObject()
     private fun save(root: JSONObject) {
         val stream = file.startWrite()
@@ -55,9 +56,19 @@ class FaceStore(context: Context) {
 
     fun delete(name: String) = locked { root -> root.remove(name); save(root) }
     fun names() = locked { it.keys().asSequence().toList().sorted() }
-    @Synchronized fun match(vector: FloatArray, threshold: Float): Pair<String,Float> {
-        return TemplateVectors.match(templates(),vector,threshold)
+    // Same-length edits, deletes and changes from the other process must invalidate the cache.
+    // Never hand cached mutable arrays to callers. A single snapshot supplies both match and names.
+    private var savedBytes:ByteArray?=null
+    private var index=emptyMap<String,List<FloatArray>>()
+    fun identify(vector:FloatArray,threshold:Float)=withFileLock {
+        val current=if(file.baseFile.exists()) file.openRead().use {it.readBytes()} else byteArrayOf()
+        if(!current.contentEquals(savedBytes)) {
+            index=if(current.isEmpty()) emptyMap() else decode(JSONObject(current.toString(Charsets.UTF_8)))
+            savedBytes=current
+        }
+        TemplateVectors.match(index,vector,threshold) to index.keys.sorted().joinToString("、")
     }
+    fun match(vector:FloatArray,threshold:Float)=identify(vector,threshold).first
     fun templates() = locked(::decode)
     private fun decode(root: JSONObject): Map<String,List<FloatArray>> {
         fun vector(a: JSONArray)=FloatArray(a.length()) { a.getDouble(it).toFloat() }

@@ -8,6 +8,8 @@ import com.faceoslab.app.LabConfig
 import com.faceoslab.app.ai.*
 import com.faceoslab.app.perf.Events
 import com.faceoslab.app.sched.StageExecutor
+import com.faceoslab.app.sched.FramePolicy
+import com.faceoslab.app.sched.FrameScheduler
 import java.util.concurrent.atomic.*
 
 data class DetectionFrame(val seq: Long,val width: Int,val height: Int,val faces: List<FaceBox>,val ms: Double,
@@ -17,8 +19,13 @@ data class DetectionFrame(val seq: Long,val width: Int,val height: Int,val faces
 class FrameProducer(private val context: Context, private val config: LabConfig, private val epoch: Long,
     private val submit: (Bundle)->Boolean, private val onFrame: (DetectionFrame)->Unit,
     private val event: (Bundle)->Unit, private val takeEnroll: ()->String,
-    private val restoreEnroll: (String)->Unit,private val guidedStep: ()->Int = { -1 }) : AutoCloseable {
+    private val restoreEnroll: (String)->Unit,private val guidedStep: ()->Int = { -1 },
+    study:FramePolicy?=null) : AutoCloseable {
     private val pool=StageExecutor("oslab-det",config.detectThreads,config.capacity)
+    private val scheduler=study?.let {
+        require(config.intervalMs==0L || config.intervalMs==120L)
+        FrameScheduler(pool,it)
+    }
     private val open=AtomicBoolean(true)
     private val sequence=AtomicLong()
     val skipped=AtomicLong()
@@ -35,7 +42,7 @@ class FrameProducer(private val context: Context, private val config: LabConfig,
         var owned: Bitmap?=null
         try {
             if(!open.get()) return
-            if(detector==null || now-last<config.intervalMs*1000000) {
+            if(detector==null || now-last<config.intervalMs*1000000 || scheduler?.atCapacity()==true) {
                 skipped.incrementAndGet()
                 event(Events.make(seq,epoch,if(detector==null) "model_wait" else "sample_skip").apply {
                     putLong("frame_ns",now);putLong("sensor_ns",image.imageInfo.timestamp)
@@ -44,15 +51,11 @@ class FrameProducer(private val context: Context, private val config: LabConfig,
             }
             last=now
             event(Events.make(seq,epoch,"frame_arrival").apply { putLong("frame_ns",now);putLong("sensor_ns",image.imageInfo.timestamp) })
-            val raw=image.toBitmap();val rect=image.cropRect
-            val cropped=Bitmap.createBitmap(raw,rect.left,rect.top,rect.width(),rect.height())
-            val m=Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
-            val upright=Bitmap.createBitmap(cropped,0,0,cropped.width,cropped.height,m,true)
-            if(raw!==cropped && raw!==upright) raw.recycle()
-            if(cropped!==upright) cropped.recycle()
+            val upright=Events.trace("prepare_$seq") { FrameTransform.upright(image.toBitmap(),image.cropRect,image.imageInfo.rotationDegrees) }
             owned=upright
             event(Events.make(seq,epoch,"detect_post").apply { putLong("frame_ns",now) })
-            val accepted=pool.submit({ state -> event(Events.make(seq,epoch,"detect_$state").apply { putLong("frame_ns",now) }) }) {
+            val observer:(String)->Unit={ state -> event(Events.make(seq,epoch,"detect_$state").apply { putLong("frame_ns",now) }) }
+            val work:()->Unit=submit@ {
                 try {
                     if(!open.get()) return@submit
                     val start=Events.now();event(Events.make(seq,epoch,"detect_start").apply { putLong("frame_ns",now) })
@@ -82,6 +85,10 @@ class FrameProducer(private val context: Context, private val config: LabConfig,
                 } catch(e: Exception) { event(Events.make(seq,epoch,"error",e.message ?: "检测或裁剪异常")) }
                 finally { upright.recycle() }
             }
+            val accepted=if(scheduler==null) pool.submit(observer,work) else scheduler.offer(observer,{
+                upright.recycle()
+                event(Events.make(seq,epoch,"detect_drop","新帧替换等待帧").apply { putLong("frame_ns",now) })
+            },work)
             if(accepted) owned=null else event(Events.make(seq,epoch,"detect_drop","检测额度已满"))
         } catch(e: Exception) { event(Events.make(seq,epoch,"error",e.message ?: "帧转换异常")) }
         finally { owned?.recycle();image.close() }

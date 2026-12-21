@@ -494,7 +494,7 @@ class MainActivity : ComponentActivity() {
             recovery.observe(b,client)
             if(event=="disconnected"){serviceStatus="等待重连";aiPid=null}
             // Template and system status remain available while camera capture is stopped.
-            if(event in setOf("status","deleted","sample_imported","sample_error") ||
+            if(event in setOf("status","deleted","delete_error","sample_imported","sample_error") ||
                 (recognitionRequested && epoch!=0L && b.getLong("epoch")==epoch)) handleEvent(b)
         }.also { it.bind() }
     }
@@ -575,6 +575,11 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
+        if(event=="delete_error") {
+            Toast.makeText(this,b.getString("note"),Toast.LENGTH_LONG).show()
+            glassUi.refreshPeople()
+            return
+        }
         if(event=="deleted") {
             present("人员模板已更新",b.getString("note").orEmpty())
             glassUi.refreshPeople();equipment.refresh();client?.poll();return
@@ -621,6 +626,7 @@ class MainActivity : ComponentActivity() {
             if(expired!=null) { finishRound(expired,null);return }
         }
         if(event=="live_fail" && verification.snapshot()==null) {
+            lastDecision=seq
             liveObservations++;lastLiveScore=b.getDouble("score");confirmation.clear()
             verification.noteLiveFailure()
             present("活体尚未确认","请保持正脸并调整光线，正在继续确认\n本帧未通过不代表整轮已结束",1)

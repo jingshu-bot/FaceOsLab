@@ -160,6 +160,8 @@ class EnrollmentView(
             val value=edit.text.toString().trim()
             if(value.isEmpty()) {
                 error.text="请输入姓名";error.isVisible=true;edit.requestFocus()
+            } else if(value=="未知身份" || value.startsWith("公开样例 · ")) {
+                error.text="该名称由系统保留，请输入其他姓名";error.isVisible=true;edit.requestFocus()
             } else if(agree.isChecked)start(value)
         }
         fun enable() {submit.isEnabled=agree.isChecked;submit.alpha=if(agree.isChecked)1f else .48f}

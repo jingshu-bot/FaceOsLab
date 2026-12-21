@@ -150,7 +150,7 @@ class ExperimentWorkbenchView(private val activity: ComponentActivity) {
         screen="course";box.removeAllViews();scroll.scrollTo(0,0)
         header(box,"前摄实验","采集指南") {
             android.app.AlertDialog.Builder(activity).setTitle("采集指南")
-                .setMessage("固定设备、光照和距离，保持单人正脸。每轮预热至少 5 秒。可选快速演示或重复测试。单帧 I/O 需要一次完整的身份匹配。\n\n只有各配置均取得有效样本，才算完成该组。实验不生成核验记录。")
+                .setMessage("固定设备、光照和距离，保持单人正脸。每轮预热至少 5 秒。可选快速演示或重复测试。单帧 I/O 需要一次完整的身份匹配。\n\n快速演示只供预览。各配置均完成三轮有效采集后计入进度。实验不生成核验记录。")
                 .setPositiveButton("知道了",null).show()
         }
         box.addView(label("◎   单人正脸入镜，固定手机、距离和光照",13f,muted).apply {
@@ -172,6 +172,14 @@ class ExperimentWorkbenchView(private val activity: ComponentActivity) {
             },LinearLayout.LayoutParams(0,dp(6),1f).apply {marginEnd=dp(5)})
         }
         summary.addView(bar);gap(summary,4)
+        gap(box,10)
+        box.addView(button("帧调度对照实验  ·  三组策略  ›",true) {
+            activity.startActivity(android.content.Intent(activity,SchedulingActivity::class.java))
+        },-1,-2)
+        gap(box,7)
+        box.addView(button("多人识别与双尺度活体实验  ›") {
+            activity.startActivity(android.content.Intent(activity,GroupStudyActivity::class.java))
+        },-1,-2)
         gap(box,6);section(box,"六组前摄实验")
         val list=card(box,Color.WHITE,Color.TRANSPARENT)
         list.setPadding(dp(7),dp(5),dp(7),dp(5))
@@ -201,7 +209,7 @@ class ExperimentWorkbenchView(private val activity: ComponentActivity) {
                 LinearLayout.LayoutParams(-1,dp(1)).apply {marginStart=dp(45);marginEnd=dp(9)})
         }
         box.addView(button("导出综合实验 PDF",true) {report()},LinearLayout.LayoutParams(-1,-2))
-        gap(box,10);box.addView(label("每组保留最近一次结果 · 实验不计入核验记录",12f,muted).apply {gravity=Gravity.CENTER},-1,-2)
+        gap(box,10);box.addView(label("优先保留三轮有效结果 · 实验不计入核验记录",12f,muted).apply {gravity=Gravity.CENTER},-1,-2)
     }
     var quick=true
     fun courseDetail(course:Course,group:JSONObject?,run:(Int,Int)->Unit,trace:(JSONObject)->Unit,prepare:Boolean=false) {
@@ -232,7 +240,7 @@ class ExperimentWorkbenchView(private val activity: ComponentActivity) {
                 box.addView(choices)
                 fun render():Unit=with(choices) {
                     removeAllViews()
-                    listOf("快速演示" to "每个配置 10 秒，运行 1 轮","重复测试" to "每个配置 30 秒，运行 3 轮").forEachIndexed {i,(s,h)->
+                    listOf("快速演示" to "每个配置 10 秒，运行 1 轮，不计进度","重复测试" to "每个配置 30 秒，运行 3 轮").forEachIndexed {i,(s,h)->
                         val active=(i==0)==quick
                         block(if(active)pale else white) {
                             if(active)background=rounded(pale,18).apply {setStroke(dp(1),purple)}
@@ -468,7 +476,7 @@ class ExperimentWorkbenchView(private val activity: ComponentActivity) {
                     list.addView(heading(date,"${batch.size} 组"));list.gap()
                     batch.forEach {it.second()}
                 }
-                list.note("前摄每组仅保留最近一次。CSV 包含全部离线评测轮次。")
+                list.note("前摄每组优先保留三轮有效结果。CSV 包含全部离线评测轮次。")
             }
             box.addView(tabs(listOf("全部","前摄实验","离线评测"),historyMode){historyMode=it;render()})
             box.addView(list);render()

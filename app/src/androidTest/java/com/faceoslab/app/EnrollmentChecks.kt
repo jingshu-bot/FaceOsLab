@@ -88,6 +88,9 @@ object EnrollmentChecks {
                 views().filterIsInstance<CheckBox>().single().performClick()
                 submit.performClick()
                 label("请输入姓名")
+                views().filterIsInstance<EditText>().single().setText("未知身份")
+                submit.performClick()
+                label("该名称由系统保留，请输入其他姓名")
                 check(field("recognitionRequested")==false)
                 views().filterIsInstance<EditText>().single().apply {setText("小林");clearFocus()}
             }

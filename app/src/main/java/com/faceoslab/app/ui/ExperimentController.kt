@@ -102,9 +102,9 @@ internal class ExperimentController(private val activity: ComponentActivity,priv
             activity.startActivity(Intent(activity,com.faceoslab.app.report.ReportActivity::class.java).putExtra("kind","course"))
         }
     }
-    private fun details(c:Course,prepare:Boolean=false) {
+    private fun details(c:Course,prepare:Boolean=false,preview:JSONObject?=null) {
         selected=c
-        ui.courseDetail(c,groupFor(c),{n,seconds->
+        ui.courseDetail(c,preview ?: groupFor(c),{n,seconds->
             if(activity.checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)
                 collect(c,n,seconds)
             else {
@@ -125,8 +125,12 @@ internal class ExperimentController(private val activity: ComponentActivity,priv
                 running=false
                 val data=JSONObject().put("runs",runs).put("time",System.currentTimeMillis())
                     .put("version",com.faceoslab.app.BuildConfig.VERSION_NAME)
-                coursePrefs.edit().putString(c.name,data.toString()).apply()
-                trial=null;details(c);return
+                val preserve=c.valid(Course.runs(groupFor(c))) && !c.valid(Course.runs(data))
+                if(!preserve)coursePrefs.edit().putString(c.name,data.toString()).apply()
+                trial=null;details(c,preview=data)
+                if(preserve)message("已保留此前的三轮有效结果，本次数据另存为 CSV")
+                updateOverview()
+                return
             }
             val variant=order[i]
             val cfg=c.config(variant)
@@ -249,21 +253,21 @@ internal class ExperimentController(private val activity: ComponentActivity,priv
     private fun configurations(): List<LabConfig> {
         val c=currentConfig();if(!compareMode)return listOf(c)
         return when(variable) {
-            1 -> listOf(c.copy(detectThreads=1),c.copy(detectThreads=2))
+            1 -> listOf(1,2,4).map { c.copy(detectThreads=it,capacity=8) }
             2 -> listOf(c.copy(capacity=2),c.copy(capacity=8))
             else -> listOf(c.copy(dual=false),c.copy(dual=true))
         }
     }
     private fun updateSetup() {
         val plan=if(!compareMode) "当前配置 · "+(if(currentConfig().dual) "双进程" else "单进程") else when(variable) {
-            1 -> "1 线程 / 2 线程";2 -> "容量 2 / 容量 8";else -> "单进程 / 双进程"
+            1 -> "1 / 2 / 4 线程 · 容量 8";2 -> "容量 2 / 容量 8";else -> "单进程 / 双进程"
         }
         ui.updateSetup(compareMode,listOf("进程模式","检测线程","在途容量")[variable],plan,repeatCount,running,currentConfig().matchThreshold)
     }
     private fun chooseVariable() {
         if(running)return
         LabSurface(activity).choose("对照变量",listOf("进程模式" to "单进程   /   双进程",
-            "检测线程" to "1 线程   /   2 线程","在途容量" to "容量 2   /   容量 8"),variable,
+            "检测线程" to "1 / 2 / 4 线程 · 固定容量 8","在途容量" to "容量 2   /   容量 8"),variable,
             "每次仅改变一个变量。") {variable=it;updateSetup()}
     }
     private fun showConfig()=with(LabSurface(activity)) {

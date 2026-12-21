@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Only this store writes device state. All application operations settle the clock before acting. */
 class EquipmentStore(context: Context,file: String="equipment.db") :
-    SQLiteOpenHelper(context.applicationContext,file,null,4) {
+    SQLiteOpenHelper(context.applicationContext,file,null,5) {
     private val faces=FaceStore(context.applicationContext)
     private val transactionLock=locks.computeIfAbsent(context.getDatabasePath(file).absolutePath){Any()}
     companion object {
@@ -20,27 +20,28 @@ class EquipmentStore(context: Context,file: String="equipment.db") :
         db.execSQL("""CREATE TABLE booking(id INTEGER PRIMARY KEY, device TEXT NOT NULL, name TEXT NOT NULL,
             owner TEXT NOT NULL, starts INTEGER NOT NULL, ends INTEGER NOT NULL, state TEXT NOT NULL,
             entered INTEGER DEFAULT 0, returned INTEGER DEFAULT 0, verification TEXT UNIQUE,
-            priority INTEGER NOT NULL DEFAULT 1, called INTEGER NOT NULL DEFAULT 0)""")
+            priority INTEGER NOT NULL DEFAULT 1, called INTEGER NOT NULL DEFAULT 0, task_deadline INTEGER)""")
         db.execSQL("CREATE UNIQUE INDEX one_session ON booking(device) WHERE state='使用中'")
         db.execSQL("CREATE INDEX device_queue ON booking(device,state,starts,id)")
         createScheduler(db)
     }
-    private fun createScheduler(db: SQLiteDatabase) {
+    private fun createScheduler(db: SQLiteDatabase,initial:Dispatch.Policy=Dispatch.Policy.PRIORITY) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS scheduler(device TEXT PRIMARY KEY,
-            policy TEXT NOT NULL DEFAULT 'FIFO', settled INTEGER NOT NULL DEFAULT 0)""")
+            policy TEXT NOT NULL DEFAULT 'PRIORITY', settled INTEGER NOT NULL DEFAULT 0)""")
         db.execSQL("CREATE INDEX IF NOT EXISTS usage_time ON booking(entered DESC,id DESC) WHERE entered>0")
         db.execSQL("CREATE INDEX IF NOT EXISTS request_time ON booking(starts DESC,id DESC)")
-        for(s in Station.entries) db.execSQL("INSERT OR IGNORE INTO scheduler(device) VALUES(?)",arrayOf(s.name))
+        for(s in Station.entries) db.execSQL("INSERT OR IGNORE INTO scheduler(device,policy) VALUES(?,?)",arrayOf(s.name,initial.name))
     }
     override fun onUpgrade(db: SQLiteDatabase,old: Int,new: Int) {
         if(old<2) db.execSQL("DROP TABLE IF EXISTS training")
         if(old<3) db.execSQL("DROP TABLE IF EXISTS offline")
+        val fields=db.rawQuery("SELECT * FROM booking LIMIT 0",null).use { it.columnNames.toSet() }
         if(old<4) {
-            val fields=db.rawQuery("SELECT * FROM booking LIMIT 0",null).use { it.columnNames.toSet() }
             if("priority" !in fields) db.execSQL("ALTER TABLE booking ADD COLUMN priority INTEGER NOT NULL DEFAULT 1")
             if("called" !in fields) db.execSQL("ALTER TABLE booking ADD COLUMN called INTEGER NOT NULL DEFAULT 0")
-            createScheduler(db)
+            createScheduler(db,Dispatch.Policy.FIFO)
         }
+        if(old<5 && "task_deadline" !in fields) db.execSQL("ALTER TABLE booking ADD COLUMN task_deadline INTEGER")
     }
     fun roster()=faces.templates().filterKeys {
         it.isNotBlank() && it!="未知身份" && !it.startsWith("公开样例 · ")
@@ -52,10 +53,10 @@ class EquipmentStore(context: Context,file: String="equipment.db") :
         digest.digest().joinToString("") { "%02x".format(it) }
     }
     private fun SQLiteDatabase.bookings(where: String,vararg args: String)=
-        rawQuery("SELECT id,device,name,owner,starts,ends,state,entered,returned,verification,priority,called FROM booking WHERE "+where,args).use { c ->
+        rawQuery("SELECT id,device,name,owner,starts,ends,state,entered,returned,verification,priority,called,task_deadline FROM booking WHERE "+where,args).use { c ->
             buildList { while(c.moveToNext()) add(Booking(c.getLong(0),Station.valueOf(c.getString(1)),c.getString(2),
                 c.getString(3),c.getLong(4),c.getLong(5),c.getString(6),c.getLong(7),c.getLong(8),c.getString(9),
-                c.getInt(10),c.getLong(11))) }
+                c.getInt(10),c.getLong(11),if(c.isNull(12))null else c.getLong(12))) }
         }
     private fun SQLiteDatabase.open(s: Station)=
         bookings("device=? AND state IN ('已预约','使用中') ORDER BY starts,id",s.name)
@@ -129,22 +130,23 @@ class EquipmentStore(context: Context,file: String="equipment.db") :
     }
 
     fun reserve(s: Station,name: String,owner: String,delay: Int,minutes: Int,now: Long=System.currentTimeMillis(),
-                priority: Int=1,immediateRecord: String?=null)=update(now) { people ->
-        require(delay in listOf(0,15,30,60) && minutes in listOf(15,30,60) && priority in 1..3)
+                taskDeadline: Long?=null,immediateRecord: String?=null)=update(now) { people ->
+        require(delay in listOf(0,15,30,60) && minutes in listOf(15,30,60))
         check(people[name]==owner) { "人员资料已变更，请重新核验" }
         val start=now+delay*60000L
         val end=start+minutes*60000L
+        val priority=TaskDeadline.priority(end,taskDeadline)
         val overlap=rawQuery("SELECT 1 FROM booking WHERE owner=? AND state IN ('已预约','使用中') AND starts<? AND ends>?",
             arrayOf(owner,end.toString(),start.toString())).use {it.moveToFirst()}
         check(!overlap) { "该人员已有重叠申请，请选择其他时段" }
         val instant=immediateRecord!=null
         if(instant) {
-            require(delay==0 && !immediateRecord.isNullOrBlank())
+            require(delay==0 && !immediateRecord.isNullOrBlank() && taskDeadline==null)
             val view=board(s,now,people)
             check(view.current==null && view.next==null) { "设备已有人使用或等待，请重新排队申请" }
         }
-        execSQL("INSERT INTO booking(device,name,owner,starts,ends,state,priority,entered,verification) VALUES(?,?,?,?,?,?,?,?,?)",
-            arrayOf(s.name,name,owner,start,end,if(instant)"使用中" else "已预约",priority,if(instant)now else 0L,immediateRecord))
+        execSQL("INSERT INTO booking(device,name,owner,starts,ends,state,priority,entered,verification,task_deadline) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            arrayOf(s.name,name,owner,start,end,if(instant)"使用中" else "已预约",priority,if(instant)now else 0L,immediateRecord,taskDeadline))
         val id=rawQuery("SELECT last_insert_rowid()",null).use { it.moveToFirst();it.getLong(0) }
         advance(s,people,now)
         bookings("id=?",id.toString()).single()

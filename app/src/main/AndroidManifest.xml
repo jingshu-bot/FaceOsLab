@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
     <application android:allowBackup="false" android:label="Face OS Lab" android:theme="@style/AppTheme" android:supportsRtl="true">
+        <activity android:name=".ui.GroupStudyActivity" android:exported="false" />
+        <activity android:name=".ui.SchedulingActivity" android:exported="false" />
         <activity android:name=".report.ReportActivity" android:exported="false" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.reports" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/report_paths" />

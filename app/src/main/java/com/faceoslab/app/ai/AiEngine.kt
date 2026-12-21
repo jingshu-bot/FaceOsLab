@@ -47,13 +47,14 @@ class AiEngine(private val context: Context, private val config: LabConfig) : Au
             try {
                 val start=Events.now();emit(event(req,"live_start"))
                 val score=Events.trace("live_model") { live!!.score(crop80) }
-                val end=Events.now();val passed=score>=config.liveThreshold
+                val end=Events.now()
+                if(!valid(req)) { emit(event(req,"timeout","活体完成但请求已过期"));return@liveTask }
+                val passed=score>=config.liveThreshold
                 emit(event(req,if(passed) "live_pass" else "live_fail").apply {
                     putDouble("score",score.toDouble());putLong("start_ns",start);putLong("done_ns",end)
                     putLong("recv_ns",receive);putDouble("stage_ms",(end-start)/1e6)
                 })
                 if(!passed || (req.getBoolean("probe") && com.faceoslab.app.BuildConfig.DEBUG)) return@liveTask
-                if(!valid(req)) { emit(event(req,"timeout","活体完成但请求已过期"));return@liveTask }
                 emit(event(req,"recog_post"))
                 if(!recogPool.submit({ state -> emit(event(req,"recog_$state")) }) recogTask@ {
                     if(!valid(req)) { emit(event(req,"timeout","识别排队超时"));return@recogTask }
@@ -91,13 +92,14 @@ class AiEngine(private val context: Context, private val config: LabConfig) : Au
                             }
                             return@recogTask
                         }
-                        val match=store.match(emb,config.matchThreshold)
+                        val (match,people)=store.identify(emb,config.matchThreshold)
+                        if(!valid(req)) { emit(event(req,"timeout","身份匹配已过期"));return@recogTask }
                         emit(event(req,"recognized",match.first).apply {
                             putBoolean("enrollment",false)
                             putFloatArray("embedding",emb)
                             putDouble("similarity",match.second.toDouble());putLong("start_ns",t)
                             putLong("done_ns",Events.now());putDouble("stage_ms",(Events.now()-t)/1e6)
-                            putDouble("score",score.toDouble()); putString("names",store.names().joinToString("、"))
+                            putDouble("score",score.toDouble()); putString("names",people)
                         })
                     } catch(e: Exception) { emit(event(req,"error",e.message ?: "识别异常")) }
                 }) emit(event(req,"busy","识别阶段额度已满"))
@@ -119,7 +121,7 @@ class AiEngine(private val context: Context, private val config: LabConfig) : Au
         if(!open.get()) return
         runCatching { control.execute {
             try { store.delete(name);PersonAvatar.delete(context,name);emit(Events.make(0,0,"deleted","已删除 $name")) }
-            catch(e: Exception) { emit(Events.make(0,0,"error",e.message ?: "删除失败")) }
+            catch(e: Exception) { emit(Events.make(0,0,"delete_error",e.message ?: "删除失败")) }
         } }
     }
     fun importSample(id: String,emit: (Bundle)->Unit) {
@@ -140,10 +142,10 @@ class AiEngine(private val context: Context, private val config: LabConfig) : Au
                         val registration=store.register(sample.name,listOf(vector))
                         check(registration!=FaceStore.Registration.SAME_FACE) { registration.warning }
                         val added=registration==FaceStore.Registration.SAVED
-                        PersonAvatar.save(context,sample.name,rgb)
+                        if(added)PersonAvatar.save(context,sample.name,rgb)
                         emit(Events.make(0,0,"sample_imported",if(added)
                             "已导入 ${sample.name}。来源：${sample.credit}。\n静态图片导入不是活体通过；相机核验仍执行活体检测。"
-                            else "该公开样例已经存在，未重复添加；已更新其头像。"))
+                            else "同名档案已经存在，已保留原档案和头像。"))
                     }
                 } finally { image.recycle() }
             } catch(e: Exception) { emit(Events.make(0,0,"sample_error",e.message ?: "样例导入失败")) }

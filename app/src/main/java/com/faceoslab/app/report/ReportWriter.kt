@@ -11,6 +11,7 @@ import com.faceoslab.app.BuildConfig
 import com.faceoslab.app.experiment.Course
 import com.faceoslab.app.data.PersonAvatar
 import com.faceoslab.app.equipment.Booking
+import com.faceoslab.app.equipment.TaskDeadline
 import com.faceoslab.app.perf.TaskArchive
 import com.faceoslab.app.perf.TaskTiming
 import org.json.JSONObject
@@ -172,6 +173,9 @@ class ReportWriter(private val context: Context,private val title: String,privat
         val widths=listOf(145f,382f)
         tableRow(listOf("申请编号","A-"+b.id),widths)
         tableRow(listOf("申请时段",date(b.start)+" 至 "+date(b.end)),widths)
+        b.taskDeadline?.let {
+            tableRow(listOf("任务截止",TaskDeadline.stamp(it)+"  ·  "+TaskDeadline.margin(b.end,it)+"  ·  基础"+TaskDeadline.label(b.priority)),widths)
+        }
         tableRow(listOf("上机与归还",date(b.entered)+" 至 "+date(b.returned)),widths)
         tableRow(listOf("时段开始至上机",Booking.duration(b.entered-b.start)),widths)
         tableRow(listOf("实际占用时长",Booking.duration(b.returned-b.entered)),widths)
@@ -185,18 +189,18 @@ class ReportWriter(private val context: Context,private val title: String,privat
         val groups=Course.values().associateWith {c->(data[c.name] as? String)?.let {JSONObject(it)}}
         section("前摄实验总览")
         paragraph("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}  ·  Android ${android.os.Build.VERSION.RELEASE}")
-        paragraph("每轮预热至少 5 秒。每组展示最近一次采集，自动交替配置。单核 CPU 为 100%，内存采用进程 PSS 合计值。")
+        paragraph("每轮预热至少 5 秒。每组优先保留三轮有效结果，自动交替配置。单核 CPU 为 100%，内存采用进程 PSS 合计值。")
         groups.forEach { (c,g)->
             tableRow(listOf(c.title,c.labels.joinToString(" / "),c.summary(Course.runs(g))),listOf(125f,165f,237f))
         }
-        paragraph("完整分析按身份结果更新界面的帧数统计。每轮独立计算 P95，再按配置取均值。无样本显示横线。相机输入会变化，未控制样本的测试仅作观察。")
+        paragraph("完整分析按身份结果更新界面的帧数统计。每轮独立计算 P50 和 P95，再按配置取均值。无样本显示横线。相机输入会变化，未控制样本的测试仅作观察。")
         paragraph("需另附系统调度轨迹和固定样本的精度验证。下列 CSV 保存在本应用的外部文件目录。",10f,muted)
         groups.forEach { (c,g)->
             if(g==null)return@forEach
             val runs=Course.runs(g)
             newPage();section(c.title+"   ·   "+date(g.getLong("time")))
             paragraph("版本 ${g.optString("version")}   ·   "+c.summary(runs))
-            val widths=if(c.labels.size==1)listOf(265f,262f) else listOf(205f,161f,161f)
+            val widths=listOf(175f)+List(c.labels.size){352f/c.labels.size}
             c.comparison(runs).forEachIndexed {i,row->tableRow(row,widths,i==0)}
             runs.forEachIndexed {i,r->
                 paragraph("第 ${i+1} 轮  ·  ${r.getString("config")}  ·  ${num(r.getDouble("seconds"))} s  ·  检测 ${r.getInt("detected")} 帧  ·  完整 ${r.getInt("full")} 帧  ·  ${r.getString("file")}",8f,muted)
@@ -214,7 +218,7 @@ class ReportWriter(private val context: Context,private val title: String,privat
         newPage();paragraph(scope,10f,purple,true)
         paragraph("数据集：${ref.optString("title")}\n内容指纹：${ref.optString("dataset_hash")}\n本报告包含 ${runs.size} 轮，仅使用已保存结果。",9f,muted)
         val groups=runs.groupBy {it.optString("config")}.values.toList()
-        require(groups.size<=2) {"一次报告最多对照两种配置"}
+        require(groups.size<=3) {"一次报告最多对照三种配置"}
         section("01  实验方案与共同条件")
         groups.forEachIndexed {i,items ->
             val r=items.first();paragraph("方案 ${'A'+i} · ${r.optString("mode")} · ${items.size} 轮",13f,if(i==0)blue else purple,true)
@@ -225,7 +229,7 @@ class ReportWriter(private val context: Context,private val title: String,privat
             val means=groups.map {average(it,"mean_ms")};val max=means.filterNotNull().maxOrNull() ?: 1.0
             means.forEachIndexed {i,m ->if(m!=null)chart("方案 ${'A'+i} 轮均耗时",m,max,if(i==0)blue else purple," ms") else paragraph("方案 ${'A'+i} 没有完成样本的耗时。",9f,muted)}
         }
-        val widths=if(groups.size==2)listOf(211f,158f,158f) else listOf(264f,263f)
+        val widths=listOf(175f)+List(groups.size){352f/groups.size}
         tableRow(listOf("指标")+groups.indices.map {"方案 ${'A'+it}"},widths,true)
         for((label,key,unit) in listOf(Triple("轮均耗时","mean_ms"," ms"),Triple("轮均 P95","p95_ms"," ms"),Triple("轮均排队","queue_mean_ms"," ms"),Triple("轮均吞吐","throughput"," 张/s")))
             tableRow(listOf(label)+groups.map {average(it,key)?.let {v ->num(v)+unit} ?: "未记录"},widths)

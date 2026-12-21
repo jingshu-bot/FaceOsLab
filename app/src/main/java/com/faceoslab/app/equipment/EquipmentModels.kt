@@ -14,7 +14,7 @@ data class Booking(
     val id: Long, val station: Station, val name: String, val owner: String,
     val start: Long, val end: Long, val state: String,
     val entered: Long, val returned: Long, val verification: String?,
-    val priority: Int=1, val calledAt: Long=0
+    val priority: Int=1, val calledAt: Long=0, val taskDeadline: Long?=null
 ) {
     val callEnd get()=minOf(end,calledAt+120_000L)
     val active get() = state=="使用中"
@@ -34,7 +34,7 @@ data class Booking(
 }
 data class Board(val people: Map<String,String>,val open: List<Booking>,
     val recent: List<Booking>,val now: Long,
-    val policy: Dispatch.Policy=Dispatch.Policy.FIFO,
+    val policy: Dispatch.Policy=Dispatch.Policy.PRIORITY,
     val stats: UsageStats=UsageStats()) {
     val current=open.firstOrNull { it.active }
     val queue=Dispatch.rank(policy,open.filter {

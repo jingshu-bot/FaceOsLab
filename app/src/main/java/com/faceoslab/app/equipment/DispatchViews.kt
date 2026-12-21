@@ -7,11 +7,12 @@ import com.faceoslab.app.ui.LabSurface
 import java.util.Locale
 
 internal class DispatchViews(host:Activity):LabSurface(host) {
-    private val descriptions=listOf("按申请时段开始时间排序","使用时间短的申请优先","优先级数值越大，越早叫号","每等待 3 分钟，优先级提高一级")
+    private val descriptions=listOf("按申请时段开始时间排序","使用时间短的申请优先",
+        Dispatch.Policy.PRIORITY.guidance(),Dispatch.Policy.AGING.guidance())
     fun rules(station:Station?,policy:Dispatch.Policy,change:((Dispatch.Policy)->Unit)?=null):Dialog {
         val options=Dispatch.Policy.entries.map {it.label to descriptions[it.ordinal]}
         val name=station?.title ?: "调度模拟"
-        val help="已叫号或使用中不受影响。同分按开始时间和申请编号排序。"
+        val help=TaskDeadline.RULE+" 同分同截止时按开始时间、申请号排序。已叫号或使用中不受影响。"
         if(change!=null)return choose("$name · 切换策略",options,policy.ordinal,
             if(station==null)"只影响本次演示。$help" else "调整本机后续叫号顺序。$help",
             if(station==null)null else "确认更改"){change(Dispatch.Policy.entries[it])}
@@ -31,8 +32,8 @@ internal class DispatchViews(host:Activity):LabSurface(host) {
         p.top.removeAllViews()
         p.top.bar(p.title,p::close,tab("任务参数") {
             val info=Panel("任务参数")
-            info.body.note("单位为分钟，优先级数字越大越优先。")
-            for(job in Dispatch.sample)info.body.pair("任务 "+job.name,"到达 ${job.arrival}   用时 ${job.minutes}   P${job.priority}")
+            info.body.note("单位为分钟。余量按截止时间减去到达时间和用时计算。")
+            for(job in Dispatch.sample)info.body.pair("任务 "+job.name,"到达 ${job.arrival}   用时 ${job.minutes}   截止 ${job.deadline}   P${job.priority}")
             info.show()
         })
         val runs=Dispatch.Policy.entries.associateWith {Dispatch.schedule(it)}

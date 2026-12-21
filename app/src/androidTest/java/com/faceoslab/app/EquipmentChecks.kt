@@ -9,6 +9,7 @@ import com.faceoslab.app.equipment.EquipmentStore
 import com.faceoslab.app.equipment.ClaimResult
 import com.faceoslab.app.equipment.Station
 import com.faceoslab.app.equipment.Dispatch
+import com.faceoslab.app.equipment.TaskDeadline
 import com.faceoslab.app.report.ReportOptions
 import com.faceoslab.app.report.ReportWriter
 import java.io.File
@@ -55,7 +56,10 @@ object EquipmentChecks {
                 val people = store.roster()
                 val a = people.getValue("甲")
                 val b = people.getValue("乙")
-                store.reserve(station,"甲",a,0,15,now)
+                check(store.snapshot(station,now).policy==Dispatch.Policy.PRIORITY)
+                check(runCatching {store.reserve(station,"甲",a,15,15,now,taskDeadline=now+29*TaskDeadline.MINUTE)}.isFailure)
+                check(store.entries(now).isEmpty())
+                store.reserve(station,"甲",a,0,15,now,taskDeadline=now+30*TaskDeadline.MINUTE)
                 check(runCatching { store.reserve(Station.PRINT,"甲",a,0,15,now) }.isFailure)
                 store.reserve(station,"乙",b,0,30,now)
                 val (first,second) = store.snapshot(station).open
@@ -85,6 +89,7 @@ object EquipmentChecks {
             EquipmentStore(context,db).use { store ->
                 val live = requireNotNull(store.snapshot(station).current)
                 check(live.id == reservation.id)
+                check(live.taskDeadline==now+30*TaskDeadline.MINUTE && live.priority==3)
                 check(store.snapshot(station).open.size==2)
                 check(store.readableDatabase.rawQuery("SELECT name FROM sqlite_master WHERE name='offline'",null).use {!it.moveToFirst()})
                 check(runCatching {store.finish(live.id,true,"乙",live.entered+2000)}.isFailure)
@@ -156,7 +161,8 @@ object EquipmentChecks {
                     val b=store.reserve(station,"乙",people.getValue("乙"),0,15,now,immediateRecord="direct")
                     check(b.active && b.entered==now && b.verification=="direct")
                     check(runCatching {store.reserve(station,"丙",people.getValue("丙"),0,15,now,immediateRecord="busy")}.isFailure)
-                    val c=store.reserve(station,"丙",people.getValue("丙"),0,30,now+2000,priority=3)
+                    val c=store.reserve(station,"丙",people.getValue("丙"),0,30,now+2000,taskDeadline=now+40*TaskDeadline.MINUTE)
+                    check(c.priority==3)
                     check(store.snapshot(station,now+2000).next?.name=="甲")
                     store.setPolicy(station,Dispatch.Policy.PRIORITY,now+3000)
                     check(store.snapshot(station,now+3000).next?.id==c.id)
@@ -174,10 +180,32 @@ object EquipmentChecks {
                     check(board.policy==Dispatch.Policy.SHORT)
                     val head=requireNotNull(board.next)
                     check(head.name=="甲" && head.calledAt==now+125000)
-                    check(store.entries(now+130000,false,"丙").single().state=="叫号超时")
+                    val missed=store.entries(now+130000,false,"丙").single()
+                    check(missed.state=="叫号超时" && missed.taskDeadline==now+40*TaskDeadline.MINUTE)
                     check(store.finish(head.id,false,"甲",now+131000).state=="已取消")
                 }
             } finally {target.deleteDatabase(legacy)}
+            // A real pre-deadline schema must retain manual weights, the called head and the chosen policy.
+            val v4="v4-$token.db"
+            try {
+                val owner=EquipmentStore(context,db).use {it.roster().getValue("甲")}
+                context.openOrCreateDatabase(v4,Context.MODE_PRIVATE,null).use {sql->
+                    sql.execSQL("""CREATE TABLE booking(id INTEGER PRIMARY KEY,device TEXT,name TEXT,owner TEXT,
+                        starts INTEGER,ends INTEGER,state TEXT,entered INTEGER,returned INTEGER,verification TEXT UNIQUE,
+                        priority INTEGER,called INTEGER)""")
+                    sql.execSQL("CREATE TABLE scheduler(device TEXT PRIMARY KEY,policy TEXT,settled INTEGER)")
+                    for(s in Station.entries)sql.execSQL("INSERT INTO scheduler VALUES(?,?,?)",arrayOf(s.name,"FIFO",now))
+                    sql.execSQL("INSERT INTO booking VALUES(1,'SCAN','甲',?,?,?,'已预约',0,0,NULL,3,?)",
+                        arrayOf(owner,now,now+900000,now))
+                    sql.version=4
+                }
+                EquipmentStore(context,v4).use {store->
+                    val board=store.snapshot(station,now+1000)
+                    val head=requireNotNull(board.next)
+                    check(board.policy==Dispatch.Policy.FIFO && head.priority==3 && head.taskDeadline==null && head.calledAt==now)
+                    check(store.readableDatabase.version==5)
+                }
+            } finally {target.deleteDatabase(v4)}
             // Upgrade an actual v2 history file, preserving a row with no claimed purpose.
             context.openOrCreateDatabase(historyFile,Context.MODE_PRIVATE,null).use {sql->
                 sql.execSQL("CREATE TABLE decisions (id TEXT PRIMARY KEY, recorded_at_ms INTEGER NOT NULL, note TEXT NOT NULL, decision TEXT NOT NULL, passed INTEGER NOT NULL, similarity REAL, score REAL, round_ms REAL, round_id INTEGER, epoch INTEGER, seq INTEGER, details TEXT NOT NULL DEFAULT '{}')")

@@ -66,7 +66,9 @@ internal class ResourceMonitor(private val activity: Activity,private val store:
                                     b.queue.forEachIndexed { i,item ->
                                         val status=if(item.calledAt>0)"到号 "+Booking.duration(item.callEnd-b.now+999)
                                             else "等待 "+Booking.duration(b.now-item.start)
-                                        note("${i+1}  ${item.name} · ${(item.end-item.start)/60000} 分钟 · P${item.priority} · $status")
+                                        note("${i+1}  ${item.name} · ${(item.end-item.start)/60000} 分钟 · $status")
+                                        item.taskDeadline?.let { note("任务截止 "+TaskDeadline.stamp(it)) }
+                                        note(TaskDeadline.explanation(item,b.policy,b.now),purple)
                                     }
                                 }
                                 val stats=b.stats

@@ -30,8 +30,15 @@ class AiServiceClient(private val context: Context, private val config: LabConfi
         override fun onEvent(event: Bundle) {
             if(event.getString("event")=="status") statusPending.set(false)
             if(event.getString("event") in setOf("evaluation_done","evaluation_error")) evaluationPending.set(false)
-            if((event.getLong("seq")==-1L && event.getString("event")=="live_pass") ||
-                event.getString("event") in setOf("recognized","enrollment_progress","live_fail","busy","error","timeout")) pending.remove(event.getLong("seq"))
+            val seq=event.getLong("seq")
+            val kind=event.getString("event")
+            // A deadline, disconnect and service reply race for the same request. Keep
+            // stage release events for the timeline even when the outcome was discarded.
+            if(seq!=0L && (kind=="live_pass" || kind in setOf("recognized","enrollment_progress","live_fail","busy","error","timeout"))) {
+                val request=pending[seq] ?: return
+                if(request.getLong("epoch")!=event.getLong("epoch"))return
+                if((kind!="live_pass" || request.getBoolean("probe")) && !pending.remove(seq,request))return
+            }
             event.putLong("callback_ns",Events.now());deliver(event)
         }
     }
@@ -53,7 +60,7 @@ class AiServiceClient(private val context: Context, private val config: LabConfi
         deliver(Events.make(0,0,"disconnected"))
         service=null;state="服务断开 等待重连";statusPending.set(false)
         if(evaluationPending.getAndSet(false)) deliver(Events.make(0,0,"evaluation_error","评测服务断开，本轮未完成，请重新运行"))
-        pending.values.toList().forEach { b ->deliver(Events.make(b.getLong("seq"),b.getLong("epoch"),"error","AI进程已断开")) };pending.clear()
+        pending.forEach { (seq,b) -> if(pending.remove(seq,b))deliver(Events.make(seq,b.getLong("epoch"),"error","AI进程已断开")) }
         // Android normally reconnects a live binding; a timed explicit rebind covers binding death.
         main.removeCallbacks(retry);main.postDelayed(retry,1000)
     }
@@ -70,25 +77,34 @@ class AiServiceClient(private val context: Context, private val config: LabConfi
     }
     @Synchronized fun submit(req: Bundle): Boolean {
         if(closed.get() || pending.size>=config.capacity) return false
-        val seq=req.getLong("seq");pending[seq]=req;requests++
+        val seq=req.getLong("seq")
+        if(pending.putIfAbsent(seq,req)!=null)return false
+        requests++
         return try {
             io.execute {
                 try {
+                    if(pending[seq]!==req)return@execute
                     val s=service ?: throw IllegalStateException("AI服务未连接")
                     req.putLong("sent_ns",Events.now());deliver(Events.make(seq,req.getLong("epoch"),"ipc_send").apply { putLong("sent_ns",req.getLong("sent_ns")) })
                     s.submit(req,callback)
-                } catch(e: Exception) { pending.remove(seq);deliver(Events.make(seq,req.getLong("epoch"),"error",e.message ?: "IPC错误")) }
+                } catch(e: Exception) { if(pending.remove(seq,req))deliver(Events.make(seq,req.getLong("epoch"),"error",e.message ?: "IPC错误")) }
             }
-            main.postDelayed({ val old=pending.remove(seq);if(old!=null) deliver(Events.make(seq,req.getLong("epoch"),"timeout","请求超时 丢弃迟到结果")) },1600)
+            main.postDelayed({ if(pending.remove(seq,req)) deliver(Events.make(seq,req.getLong("epoch"),"timeout","请求超时 丢弃迟到结果")) },1600)
             true
-        } catch(_: RejectedExecutionException) { pending.remove(seq);false }
+        } catch(_: RejectedExecutionException) { pending.remove(seq,req);false }
     }
     fun poll() {
         if(closed.get() || !statusPending.compareAndSet(false,true)) return
         try { io.execute { try { service?.status(callback) ?: statusPending.set(false) } catch(_: Exception) { statusPending.set(false) } } }
         catch(_: RejectedExecutionException) { statusPending.set(false) }
     }
-    fun delete(name: String) { if(!closed.get()) io.execute { runCatching { service?.deleteTemplate(name,callback) } } }
+    fun delete(name: String) {
+        if(closed.get())return
+        io.execute {
+            try { (service ?: error("服务尚未连接，请稍后重试")).deleteTemplate(name,callback) }
+            catch(e:Exception) { deliver(Events.make(0,0,"delete_error",e.message ?: "删除失败，请重试")) }
+        }
+    }
     fun importSample(id: String,attempts: Int=40) {
         if(closed.get()) return
         if(service==null && attempts>0) {

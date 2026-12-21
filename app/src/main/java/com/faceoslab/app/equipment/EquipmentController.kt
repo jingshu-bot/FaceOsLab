@@ -1,6 +1,8 @@
 package com.faceoslab.app.equipment
 
 import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
@@ -13,6 +15,8 @@ import com.faceoslab.app.R
 import com.faceoslab.app.data.PersonAvatar
 import com.faceoslab.app.report.ReportActivity
 import com.faceoslab.app.report.ReportWriter
+import java.time.Instant
+import java.time.LocalDate
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 
@@ -65,10 +69,11 @@ class EquipmentController(
     private var lastUsageSecond=0L
     private var recordPage=0
     private var options: AlertDialog?=null
+    private var deadlinePicker: AlertDialog?=null
     private val clocks=mutableListOf<(Long)->Unit>()
     private val monitor=ResourceMonitor(activity,store,disk)
     fun monitor()=monitor.show()
-    fun dismissOptions() { options?.dismiss();monitor.dismiss() }
+    fun dismissOptions() { deadlinePicker?.dismiss();options?.dismiss();monitor.dismiss() }
     var station=Station.entries.firstOrNull {it.name==saved?.getString("station")} ?: Station.SCAN
         private set
 
@@ -164,16 +169,16 @@ class EquipmentController(
         addView(text(title,if(back==null)22 else 18,ink,true),weight())
         if(link.isNotBlank())addView(button(link,click=go).apply {background=null;textSize=13f})
     }
-    private fun LinearLayout.stationTitle(device:Station,sub:String) {
+    private fun LinearLayout.stationTitle(device:Station,sub:String,compact:Boolean=false) {
         addView(row().apply {
             setPadding(dp(16),0,dp(5),dp(10))
             addView(column().apply {
-                addView(text(device.code,13,purple,true));space()
-                addView(text(device.title,22,ink,true));space()
+                if(!compact) {addView(text(device.code,13,purple,true));space()}
+                addView(text(if(compact)device.title+"  ·  "+device.code else device.title,if(compact)18 else 22,ink,true));space(if(compact)5 else 12)
                 addView(text(sub,13,muted))
             },weight())
             addView(StationView(activity,true).apply {bind(device,false)},
-                LinearLayout.LayoutParams(dp(132),dp(140)))
+                if(compact)LinearLayout.LayoutParams(dp(78),dp(76)) else LinearLayout.LayoutParams(dp(132),dp(140)))
         })
     }
     private fun header(title:String,sub:String,link:String="",go:()->Unit={}) {
@@ -272,7 +277,7 @@ class EquipmentController(
                 deadline=boards.values.minOfOrNull { board ->
                     board.open.flatMap { b ->
                         listOfNotNull(b.start,b.end,b.callEnd.takeIf {b.pending && b.calledAt>0},
-                            (b.start+((board.now-b.start)/180_000+1)*180_000).takeIf {
+                            (b.start+((board.now-b.start)/Dispatch.AGING_INTERVAL+1)*Dispatch.AGING_INTERVAL).takeIf {
                                 board.policy==Dispatch.Policy.AGING && b.pending && b.eligible(board.now)
                             })
                     }.filter {it>board.now}.minOrNull() ?: Long.MAX_VALUE
@@ -503,6 +508,8 @@ class EquipmentController(
                     space(10)
                     addView(column().apply {
                         addView(text(b.name,15,ink,true));space(5);addView(text(b.slot,12,muted))
+                        b.taskDeadline?.let { addView(text("任务截止 "+TaskDeadline.stamp(it),12,muted)) }
+                        addView(text(TaskDeadline.explanation(b,board.policy,board.now),12,purple))
                     },weight())
                     addView(text(status+"  ›",13,if(status=="可上机")amber else purple,true))
                     minimumHeight=dp(64);setOnClickListener {if(!busy)open(b.id)}
@@ -580,6 +587,7 @@ class EquipmentController(
             if(called) {
                 card.addView(center("保留时间结束后，名额将让给下一位。"))
                 content.info("申请时段",b.slot);content.info("调度方式",board.policy.label)
+                content.priorityDetails(b,board)
                 content.info("到号保留","最多 2 分钟")
             } else {
                 card.addView(row().apply {
@@ -588,6 +596,7 @@ class EquipmentController(
                 })
                 content.info("上机时间",ReportWriter.date(b.entered))
                 content.info("自动归还",b.slot.substringAfter(" — "))
+                b.taskDeadline?.let { content.info("任务截止",TaskDeadline.stamp(it)) }
                 content.info("等待人数",board.queue.size.toString()+" 人")
                 content.push()
                 if(board.people[b.name]==b.owner) {
@@ -606,6 +615,7 @@ class EquipmentController(
             })
             card.info("上机时间",ReportWriter.date(b.entered))
             card.info("归还时间",ReportWriter.date(b.returned))
+            b.taskDeadline?.let { card.info("任务截止",TaskDeadline.stamp(it)) }
             card.space(20)
             card.addView(row().apply {
                 background=rounded(pale,14);setPadding(dp(12),dp(16),dp(12),dp(16))
@@ -621,7 +631,8 @@ class EquipmentController(
                 addView(avatar(b,board));addView(text(b.name,17,ink,true),weight());addView(badge(status))
             })
             card.rule();card.info("申请时段",b.slot)
-            card.info("调度方式",board.policy.label)
+            if(b.pending)card.info("调度方式",board.policy.label)
+            card.priorityDetails(b,board)
             card.space(16);card.addView(text(board.reason(b),14,muted))
         }
         content.push()
@@ -640,6 +651,14 @@ class EquipmentController(
                 }
             } else content.action("刷新申请状态",true){refresh()}
         } else content.action("重新申请本设备",true){device(b.station)}
+    }
+    private fun LinearLayout.priorityDetails(b:Booking,board:Board) {
+        b.taskDeadline?.let { info("任务截止",TaskDeadline.stamp(it)) }
+        info("优先级",TaskDeadline.explanation(b,board.policy,board.now),purple)
+        if(b.pending && b.calledAt==0L) {
+            space(8)
+            addView(text(board.policy.guidance(),12,muted))
+        }
     }
     private fun renderResult() {
         val result=outcome ?: run {screen="booking";renderBooking();return}
@@ -666,6 +685,23 @@ class EquipmentController(
         }
         result.getString("record")?.let {id->content.action("查看本次核验详情"){recordDetail(id)}}
     }
+    private fun chooseDeadline(initial:Long,selected:(Long)->Unit) {
+        val seed=Instant.ofEpochMilli(initial).atZone(TaskDeadline.zone)
+        deadlinePicker=DatePickerDialog(activity,{_,year,month,day->
+            if(options?.isShowing!=true)return@DatePickerDialog
+            val date=LocalDate.of(year,month+1,day)
+            deadlinePicker=TimePickerDialog(activity,{_,hour,minute->
+                if(options?.isShowing==true)
+                    selected(date.atTime(hour,minute).atZone(TaskDeadline.zone).toInstant().toEpochMilli())
+            },seed.hour,seed.minute,true).apply {
+                setTitle("任务截止时间 · 北京时间")
+                show()
+            }
+        },seed.year,seed.monthValue-1,seed.dayOfMonth).apply {
+            setTitle("任务截止日期")
+            show()
+        }
+    }
     private fun chooseSlot(request: DeviceCheck,name: String,owner: String,record: String) {
         val instant=request.action==DeviceAction.NOW
         val expires=android.os.SystemClock.elapsedRealtime()+60_000L
@@ -674,14 +710,14 @@ class EquipmentController(
         val box=sheet().apply {setPadding(dp(20),dp(18),dp(20),dp(18))}
         root.addView(toolbar(if(instant)"确认使用" else "确认排队申请",{dialog.dismiss()},"取消"){dialog.dismiss()})
         val policy=boards[request.station]?.policy
-        root.stationTitle(request.station,policy?.label ?: "本机模拟设备")
+        root.stationTitle(request.station,policy?.let {"调度策略  ·  "+it.label} ?: "本机模拟设备",compact=!instant)
         root.addView(box,LinearLayout.LayoutParams(-1,-2,1f))
         val timer=text("",13,green,true).apply {
             setPadding(dp(12),dp(14),dp(12),dp(14));background=rounded(0xffe1efe9.toInt(),15)
         }
         box.addView(timer)
         fun pick(label:String,items:List<String>):RadioGroup {
-            box.space(20);box.addView(text(label,14,ink,true));box.space(7)
+            box.space(if(instant)20 else 13);box.addView(text(label,14,ink,true));box.space(7)
             val group=RadioGroup(activity).apply {orientation=LinearLayout.HORIZONTAL}
             for((i,title) in items.withIndex()) {
                 val chip=RadioButton(activity).apply {
@@ -703,30 +739,63 @@ class EquipmentController(
         fun RadioGroup.index()=indexOfChild(findViewById<View>(checkedRadioButtonId))
         val delay=if(instant)null else pick("开始时间",listOf("现在","15分后","30分后","1小时后"))
         val duration=pick("使用时长",listOf("15 分钟","30 分钟","60 分钟"))
-        val priority=if(instant)null else pick("调度优先级",listOf("普通","较高","高"))
         box.space(14)
-        val usePriority=policy==Dispatch.Policy.PRIORITY || policy==Dispatch.Policy.AGING
-        if(!instant)box.addView(text(if(usePriority)"优先级越高，同等条件下越先上机。"
-            else "当前按"+policy?.label+"排队，优先级不影响排序。",13,muted))
-        box.push()
         val slot=text("",15,purple,true)
         box.addView(row().apply {
             addView(text(if(instant)"预计使用时段" else "预计申请时段",14,muted),weight());addView(slot)
         })
         val offsets=listOf(0,15,30,60)
         val lengths=listOf(15,30,60)
-        fun updateSlot() {
-            val start=System.currentTimeMillis()+offsets[delay?.index() ?: 0]*60_000L
-            val end=start+lengths[duration.index()]*60_000L
-            slot.text=ReportWriter.date(start).substring(11,16)+" – "+ReportWriter.date(end).substring(11,16)
+        var taskDue:Long?=null
+        val dueButton=button("选择日期和时间"){}
+        val clearButton=button("清除"){}.apply {background=null}
+        val summary=text("",14,purple,true)
+        val submit=button(if(instant)"开始使用" else "提交申请",true){}
+        fun startTime()=System.currentTimeMillis()+offsets[delay?.index() ?: 0]*TaskDeadline.MINUTE
+        fun endTime(start:Long)=start+lengths[duration.index()]*TaskDeadline.MINUTE
+        fun updateSlot():Boolean {
+            val start=startTime()
+            val end=endTime(start)
+            val from=TaskDeadline.stamp(start)
+            val until=TaskDeadline.stamp(end)
+            slot.text=if(from.take(10)==until.take(10))from.takeLast(5)+" – "+until.takeLast(5)
+                else from.drop(5)+" – "+until.drop(5)
+            if(instant)return true
+            val due=taskDue
+            dueButton.text=due?.let(TaskDeadline::stamp) ?: "选择日期和时间"
+            clearButton.visibility=if(due==null)View.GONE else View.VISIBLE
+            val valid=due==null || due>=end
+            summary.setTextColor(if(valid)purple else amber)
+            summary.text=if(!valid)"截止时间早于申请结束，最早可选 "+TaskDeadline.stamp(TaskDeadline.earliest(end))
+                else (due?.let {TaskDeadline.margin(end,it)} ?: "无截止时间")+"  ·  自动优先级 "+TaskDeadline.label(TaskDeadline.priority(end,due))
+            submit.isEnabled=valid
+            submit.alpha=if(valid)1f else .45f
+            return valid
+        }
+        if(!instant) {
+            box.space(16);box.addView(text("任务截止时间  ·  选填，北京时间",14,ink,true));box.space(6)
+            box.addView(row().apply {
+                addView(dueButton,weight());addView(clearButton)
+            })
+            dueButton.setOnClickListener {
+                val initial=taskDue ?: endTime(startTime())+30*TaskDeadline.MINUTE
+                chooseDeadline(initial) {taskDue=it;updateSlot()}
+            }
+            clearButton.setOnClickListener {taskDue=null;updateSlot()}
+            box.space(9);box.addView(summary);box.space(5)
+            box.addView(text(TaskDeadline.RULE,12,muted))
+            box.space(6);box.addView(text(policy?.guidance() ?: "按设备当前策略排队",13,ink))
         }
         delay?.setOnCheckedChangeListener {_,_->updateSlot()}
         duration.setOnCheckedChangeListener {_,_->updateSlot()}
-        box.space(14)
-        box.addView(text(if(instant)"确认后开始计时，到期自动归还。" else "等待时间计入时段，到号后需本人再次刷脸。",13,muted))
+        box.push(14)
+        box.addView(text(if(instant)"确认后开始计时，到期自动归还。" else "等待计入申请时段，到号后需本人刷脸。截止时间不延长使用时段。",13,muted))
         val error=text("",12,amber).apply {visibility=View.GONE};box.addView(error)
-        val submit=button(if(instant)"开始使用" else "提交申请",true){}
-        box.space(14);box.addView(submit,LinearLayout.LayoutParams(-1,-2))
+        val footer=column().apply {
+            setBackgroundColor(0xfff7f6fc.toInt())
+            setPadding(dp(20),dp(8),dp(20),dp(14))
+            addView(submit,LinearLayout.LayoutParams(-1,-2))
+        }
         options=dialog
         val expire=object:Runnable {
             override fun run() {
@@ -743,10 +812,16 @@ class EquipmentController(
         }
         dialog.setOnDismissListener {
             main.removeCallbacks(expire)
-            if(options===dialog)options=null
+            if(options===dialog) {
+                deadlinePicker?.dismiss();deadlinePicker=null
+                options=null
+            }
         }
         dialog.show()
-        dialog.setContentView(ScrollView(activity).apply {isFillViewport=true;addView(root)})
+        dialog.setContentView(column().apply {
+            addView(ScrollView(activity).apply {isFillViewport=true;addView(root)},LinearLayout.LayoutParams(-1,0,1f))
+            addView(footer,-1,-2)
+        })
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.window?.setLayout(-1,-1)
         expire.run()
@@ -755,14 +830,16 @@ class EquipmentController(
             if(android.os.SystemClock.elapsedRealtime()>=expires){expire.run();return@setOnClickListener}
             val offset=offsets[delay?.index() ?: 0]
             val minutes=lengths[duration.index()]
-            val level=(priority?.index() ?: 0)+1
+            if(!updateSlot())return@setOnClickListener
+            val due=taskDue
             markBusy(true);dialog.setCancelable(false)
+            dueButton.isEnabled=false;clearButton.isEnabled=false
             root.getChildAt(0).let {bar->bar as LinearLayout;for(i in 0 until bar.childCount)bar.getChildAt(i).isEnabled=false}
             submit.isEnabled=false
             main.removeCallbacks(expire)
             disk.execute {
                 val result=runCatching {
-                    store.reserve(request.station,name,owner,offset,minutes,priority=level,
+                    store.reserve(request.station,name,owner,offset,minutes,taskDeadline=due,
                         immediateRecord=record.takeIf {instant})
                 }
                 val linked=result.getOrNull()?.let {runCatching {linkRecord(record,it.id)}.isSuccess}

@@ -1,0 +1,7 @@
+﻿trial,mode,main_before,ai_before,main_at_end,ai_after_auto,foreground_end,observation_s,disconnect_ms,ready_ms,callback_ms,relaunched_pid,host_reopen_ms
+1,single,21152,21152,,,launcher,10.297,,,,25489,1328.0
+2,dual,27942,10076,27942,10153,test,10.282,28.93,305.58,345.07,,
+3,single,9739,9739,,,launcher,10.203,,,,10210,1375.0
+4,dual,10211,10957,10211,11036,test,10.25,38.46,370.47,398.67,,
+5,single,11097,11097,,,launcher,10.234,,,,11099,1282.0
+6,dual,11412,12648,11412,12723,test,10.312,46.66,334.5,389.37,,

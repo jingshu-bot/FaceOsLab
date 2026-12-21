@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import com.faceoslab.app.equipment.Booking
+import com.faceoslab.app.equipment.TaskDeadline
 
 internal class EquipmentRecords(host:Activity):RecordViews(host) {
     private val timers=mutableMapOf<Booking,android.widget.TextView>()
@@ -50,6 +51,11 @@ internal class EquipmentRecords(host:Activity):RecordViews(host) {
                         })
                         addView(text("  ›",19,muted))
                     },-1,-2)
+                    if(!usage)b.taskDeadline?.let {
+                        addView(text("任务截止 ${TaskDeadline.stamp(it)}  ·  基础${TaskDeadline.label(b.priority)}",12,purple).apply {
+                            pad(14,5)
+                        })
+                    }
                     addView(perforation(),-1,dp(12))
                     addView(row().apply {
                         gravity=Gravity.TOP
